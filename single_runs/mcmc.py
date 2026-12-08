@@ -298,12 +298,32 @@ class McmcRun(Run[McmcRunConfig]):
     # ----------------------------------------------------------------------------------------------
     @override
     def report(self, run_dir: Path) -> None:
+        self.render_report(
+            run_dir / PLOTS_DIR_NAME,
+            self.results_dir(run_dir),
+            self.run_directory(run_dir).read_metrics(),
+        )
+
+    # ----------------------------------------------------------------------------------------------
+    def render_report(
+        self, plots_dir: Path, results_dir: Path, metrics: Mapping[str, float]
+    ) -> None:
+        """Write the plots of a chain from its summary and diagnostics.
+
+        Separate from `report` so that the arrays of a chain that did not finish (computed from
+        the samples it wrote, see `scripts/postprocess_truncated_chains.py`) can be plotted
+        without a `done` state.
+
+        Args:
+            plots_dir (Path): Directory of the plots, created if missing.
+            results_dir (Path): Directory of the `PosteriorSummary` and `ChainDiagnostics` files.
+            metrics (Mapping[str, float]): At least `posterior_std_mean_deg`,
+                `effective_sample_size_min`, `fraction_truncated` and `autocorrelation_time_max`.
+        """
         config = self.config
-        plots_dir = run_dir / PLOTS_DIR_NAME
-        plots_dir.mkdir(exist_ok=True)
-        metrics = self.run_directory(run_dir).read_metrics()
-        diagnostics = ChainDiagnostics.load(self.results_dir(run_dir))
-        summary = PosteriorSummary.load(self.results_dir(run_dir))
+        plots_dir.mkdir(parents=True, exist_ok=True)
+        diagnostics = ChainDiagnostics.load(results_dir)
+        summary = PosteriorSummary.load(results_dir)
         data = PreprocessedData.load(resolve_repository_path(config.problem.data_dir))
         mesh = RawDataDirectory.from_configured_path(config.problem.raw_dir).load_mesh()
         render_axial_angle_field_pair(

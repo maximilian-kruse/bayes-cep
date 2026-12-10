@@ -23,6 +23,7 @@ from ls_bayesian.common.logging import BaseLogger
 from ls_bayesian.mcmc import output
 from ls_bayesian.mcmc.algorithm import MCMCAlgorithm
 from ls_bayesian.mcmc.algorithms.mala import MALAAlgorithm
+from ls_bayesian.mcmc.algorithms.mmala import MMALAAlgorithm, StatePreconditioner
 from ls_bayesian.mcmc.algorithms.pcn import PCNAlgorithm
 from ls_bayesian.mcmc.algorithms.phmc import PHMCAlgorithm
 from ls_bayesian.mcmc.algorithms.pmala import PMALAAlgorithm
@@ -61,6 +62,10 @@ class MCMCAlgorithmName(Enum):
             2017, Algorithm 3.7). It collapses to `MALA` for the prior as approximation. It states
             the potential relative to a centred reference measure; a prior mean is moved into the
             potential (see `MeanTiltedTargetMeasure`), so any prior mean works.
+        MMALA: Simplified manifold MALA with a state-dependent preconditioner $K(u)$ (Beskos et al.,
+            2017, Algorithm 3.7), given to the builder as a `StatePreconditioner`; the step width
+            is the $\\delta$ of `PMALA`. It states the potential relative to a centred reference
+            measure like `PMALA`.
         PHMC: Hamiltonian Monte Carlo on function space with the Gaussian approximation as the
             mass matrix (the state-independent case of the infinite-dimensional manifold HMC of
             Beskos et al., 2017, Sec. 3.3). The step width is the angle of one leapfrog step; the
@@ -74,6 +79,7 @@ class MCMCAlgorithmName(Enum):
     PCN_PRECONDITIONED = "pcn-preconditioned"
     PMALA = "pmala"
     PHMC = "phmc"
+    MMALA = "mmala"
 
     @property
     def requires_approximation(self) -> bool:
@@ -82,6 +88,7 @@ class MCMCAlgorithmName(Enum):
             MCMCAlgorithmName.PCN_PRECONDITIONED,
             MCMCAlgorithmName.PMALA,
             MCMCAlgorithmName.PHMC,
+            MCMCAlgorithmName.MMALA,
         )
 
 
@@ -142,7 +149,12 @@ class MCMCSettings:
                         f"{self.algorithm.name} step_width must be in (0, 1), "
                         f"got {self.step_width}."
                     )
-            case MCMCAlgorithmName.MALA | MCMCAlgorithmName.PMALA | MCMCAlgorithmName.PHMC:
+            case (
+                MCMCAlgorithmName.MALA
+                | MCMCAlgorithmName.PMALA
+                | MCMCAlgorithmName.PHMC
+                | MCMCAlgorithmName.MMALA
+            ):
                 if self.step_width <= 0:
                     raise ValueError(
                         f"{self.algorithm.name} step_width must be positive, got {self.step_width}."
@@ -183,6 +195,31 @@ class HmcSettings(MCMCSettings):
 
 
 # ==================================================================================================
+@dataclass(frozen=True, kw_only=True)
+class MmalaSettings(MCMCSettings):
+    r"""`MCMCSettings` of the manifold MALA.
+
+    A subclass of its own, so that the recorded configuration of every other run does not change.
+
+    Attributes:
+        block_size (int): Number of Laplace coefficients (those of largest eigenvalue) whose metric
+            is the local Gauss-Newton metric; 0 is the fixed Laplace preconditioner, a value of at
+            least the rank the full local metric. See `LaplaceBlockPreconditioner`.
+    """
+
+    block_size: int
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.algorithm is not MCMCAlgorithmName.MMALA:
+            raise ValueError(
+                f"MmalaSettings are for the algorithm MMALA, got {self.algorithm.name}."
+            )
+        if self.block_size < 0:
+            raise ValueError(f"block_size must be non-negative, got {self.block_size}.")
+
+
+# ==================================================================================================
 class MCMCBuilder:
     """Builds a `Sampler` from a posterior and `MCMCSettings`; the prior is `LogPosterior.prior`.
 
@@ -203,6 +240,7 @@ class MCMCBuilder:
         log_posterior: LogPosterior,
         output_dir: Path,
         approximation: GaussianMeasure | None = None,
+        preconditioner: StatePreconditioner | None = None,
     ) -> None:
         """Store the settings and the posterior to sample.
 
@@ -215,16 +253,22 @@ class MCMCBuilder:
                 posterior, e.g. a `LowRankGaussianMeasure` of the Laplace approximation. Required
                 for the preconditioned algorithms and not allowed for the others. Defaults to
                 `None`.
+            preconditioner (StatePreconditioner | None, optional): The state-dependent
+                preconditioner of `MMALA`, required for it and not allowed for the others.
+                Defaults to `None`.
 
         Raises:
-            ValueError: If the approximation is missing for a preconditioned algorithm or given for
-                another one.
+            ValueError: If the approximation or the preconditioner is missing for an algorithm that
+                needs it or given for another one.
         """
         algorithm = settings.algorithm
         if algorithm.requires_approximation and approximation is None:
             raise ValueError(f"The algorithm {algorithm.name} needs an approximation.")
         if not algorithm.requires_approximation and approximation is not None:
             raise ValueError(f"The algorithm {algorithm.name} does not use an approximation.")
+        if (algorithm is MCMCAlgorithmName.MMALA) != (preconditioner is not None):
+            raise ValueError("Only the algorithm MMALA takes a preconditioner, and it needs one.")
+        self._preconditioner = preconditioner
         self._settings = settings
         self._log_posterior = log_posterior
         self._output_dir = output_dir
@@ -266,6 +310,8 @@ class MCMCBuilder:
                 algorithm = self._build_pmala(model, target, reference)
             case MCMCAlgorithmName.PHMC:
                 algorithm = self._build_phmc(model, target, reference)
+            case MCMCAlgorithmName.MMALA:
+                algorithm = self._build_mmala(target, reference)
         storage_settings = self._settings.storage
         storage = ZarrStorage(
             save_directory=self._output_dir / SAMPLE_STORE_NAME,
@@ -289,6 +335,19 @@ class MCMCBuilder:
             approximation=model.approximation,
         )
         return PMALAAlgorithm(centered_model, self._settings.step_width)
+
+    # ----------------------------------------------------------------------------------------------
+    def _build_mmala(
+        self, target: LikelihoodTargetMeasure, reference: PriorGaussianMeasure
+    ) -> MCMCAlgorithm:
+        """Build the manifold MALA, with the potential relative to the centred reference measure as
+        for PMALA."""
+        assert self._preconditioner is not None
+        centered_model = MCMCModel(
+            target=MeanTiltedTargetMeasure(target, self._log_posterior.prior),
+            reference=CenteredGaussianMeasure(reference),
+        )
+        return MMALAAlgorithm(centered_model, self._settings.step_width, self._preconditioner)
 
     # ----------------------------------------------------------------------------------------------
     def _build_phmc(

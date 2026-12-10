@@ -25,6 +25,8 @@ from ls_bayesian.lowrank.eigensolvers import GeneralizedEigenpairs
 from ls_bayesian.lowrank.gaussian import LowRankGaussian
 
 from bayes_cep.laplace.reference_covariance import PriorReferenceCovariance
+from bayes_cep.mcmc.builder import MCMCAlgorithmName, MmalaSettings
+from bayes_cep.mcmc.local_preconditioner import LaplaceBlockPreconditioner
 from bayes_cep.mcmc.measures import LowRankGaussianMeasure
 from bayes_cep.optimization.initial_guess import (
     ChainStateInitialGuess,
@@ -34,6 +36,7 @@ from bayes_cep.optimization.initial_guess import (
 )
 from bayes_cep.run.directories import resolve_repository_path
 from bayes_cep.run.progress import StepReporter, describe_array
+from single_runs.hessian_average import project_gauss_newton_hessian
 from single_runs.inference import assemble_posterior_components
 from single_runs.laplace import LaplaceResults
 from single_runs.mcmc import McmcRun, McmcRunConfig, SamplingProblem
@@ -82,6 +85,10 @@ class StoredLaplaceMcmcRunConfig(McmcRunConfig):
                 f"The algorithm {self.sampler.algorithm.name} does not use an approximation; "
                 "use the plain MCMC run."
             )
+        if (self.sampler.algorithm is MCMCAlgorithmName.MMALA) != isinstance(
+            self.sampler, MmalaSettings
+        ):
+            raise ValueError("The algorithm MMALA takes MmalaSettings, and only it.")
 
 
 # ==================================================================================================
@@ -142,10 +149,23 @@ class StoredLaplaceMcmcRun(McmcRun):
             f"      {eigenvalues.size} eigenpairs, eigenvalues from {eigenvalues.max():.3e} down "
             f"to {eigenvalues.min():.3e}"
         )
+        preconditioner = None
+        if isinstance(config.sampler, MmalaSettings):
+            components = assembled.components
+            block_size = config.sampler.block_size
+            with steps.step(f"Preconditioner of the manifold MALA (block of {block_size})"):
+                preconditioner = LaplaceBlockPreconditioner(
+                    prior,
+                    eigenvalues,
+                    eigenvectors,
+                    lambda state: project_gauss_newton_hessian(components, state, eigenvectors),
+                    config.sampler.block_size,
+                )
         return SamplingProblem(
             log_posterior=assembled.components.to_log_posterior(),
             forward_map=assembled.components.forward_map,
             approximation=LowRankGaussianMeasure(gaussian),
+            preconditioner=preconditioner,
             metrics={
                 "num_eigenpairs": int(eigenvalues.size),
                 "eigenvalue_max": float(eigenvalues.max()),

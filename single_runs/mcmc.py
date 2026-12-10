@@ -28,13 +28,20 @@ from typing import ClassVar, override
 
 import numpy as np
 from ls_bayesian.common.logging import BaseLogger, LoggerSettings
+from ls_bayesian.mcmc.algorithms.mmala import StatePreconditioner
 from ls_bayesian.mcmc.diagnostics import MINIMUM_NUM_SAMPLES_PER_CHAIN
 from ls_bayesian.mcmc.measures import GaussianMeasure
 from ls_bayesian.mcmc.sampler import SamplerSettings
 from ls_bayesian.mcmc.storage import open_zarr_samples
 from ls_bayesian.posterior.posterior import LogPosterior
 
-from bayes_cep.mcmc.builder import SAMPLE_STORE_NAME, HmcSettings, MCMCBuilder, MCMCSettings
+from bayes_cep.mcmc.builder import (
+    SAMPLE_STORE_NAME,
+    HmcSettings,
+    MCMCBuilder,
+    MCMCSettings,
+    MmalaSettings,
+)
 from bayes_cep.optimization.initial_guess import (
     ChainStateInitialGuess,
     FileInitialGuess,
@@ -129,8 +136,9 @@ class McmcRunConfig(RunConfig):
             prior), the `.npy` file of a state, one angle [rad] per vertex (e.g.
             `map_estimate.npy` of a MAP run of the same problem), or a state of a stored chain of
             the same posterior (e.g. the last one).
-        sampler (MCMCSettings | HmcSettings): Sampling algorithm, step width and sample storage;
-            `HmcSettings` for PHMC, with its trajectory.
+        sampler (MCMCSettings | HmcSettings | MmalaSettings): Sampling algorithm, step width and
+            sample storage; `HmcSettings` for PHMC, with its trajectory, `MmalaSettings` for MMALA,
+            with its block size.
         diagnostics (ChainDiagnosticsSettings): Burn-in, lags and plotted vertices of the chain
             diagnostics.
         num_samples (int): Number of samples of the chain.
@@ -142,7 +150,7 @@ class McmcRunConfig(RunConfig):
     initial_state: (
         PriorMeanInitialGuess | PriorSampleInitialGuess | FileInitialGuess | ChainStateInitialGuess
     )
-    sampler: MCMCSettings | HmcSettings
+    sampler: MCMCSettings | HmcSettings | MmalaSettings
     diagnostics: ChainDiagnosticsSettings
     num_samples: int
     seed: int
@@ -238,6 +246,8 @@ class SamplingProblem:
             iteration counts of the solves of the sampling phase.
         approximation (GaussianMeasure | None): Gaussian approximation of the posterior for the
             preconditioned algorithms, `None` for the others.
+        preconditioner (StatePreconditioner | None): State-dependent preconditioner of `MMALA`,
+            `None` for the other algorithms.
         metrics (Metrics): Entries of the run's metrics that come from setting up the problem.
         results (ArrayRecord | None): Further result arrays of the set-up, written next to the
             chain; their file names must be in the `outputs` of the run.
@@ -246,6 +256,7 @@ class SamplingProblem:
     log_posterior: LogPosterior
     forward_map: EikonalParameterToSolutionMap
     approximation: GaussianMeasure | None = None
+    preconditioner: StatePreconditioner | None = None
     metrics: Metrics = field(default_factory=dict)
     results: ArrayRecord | None = None
 
@@ -424,6 +435,7 @@ class McmcRun(Run[McmcRunConfig]):
             sampling_problem.log_posterior,
             output_dir=results_dir,
             approximation=sampling_problem.approximation,
+            preconditioner=sampling_problem.preconditioner,
         )
         sampler_logger_settings = LoggerSettings(
             print_to_console=self.write_to_console,

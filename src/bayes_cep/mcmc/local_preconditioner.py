@@ -179,3 +179,44 @@ class LaplaceBlockPreconditioner(StatePreconditioner):
     # ----------------------------------------------------------------------------------------------
     def _build(self, metric: np.ndarray) -> LaplaceBlockGaussian:
         return LaplaceBlockGaussian(self._prior, self._eigenvectors, self._prior_weighted, metric)
+
+
+# ==================================================================================================
+class FixedMetricPreconditioner(StatePreconditioner):
+    r"""The same $K$ at every state: the prior except for a given metric $G$ in the span of $V$.
+
+    With the Hamiltonian of `MHMCAlgorithm` this is PHMC with the mass $K$ (its energy error and
+    chain are those of `PHMCAlgorithm`, unit-tested). $G$ is the precision of the coefficients
+    $c = V^T\Gamma_0^{-1}u$; the Laplace approximation is $G = \mathrm{diag}(1 + \lambda_i)$.
+    """
+
+    # ----------------------------------------------------------------------------------------------
+    def __init__(
+        self, prior: FiberAnglePrior, eigenvectors: np.ndarray, metric: np.ndarray
+    ) -> None:
+        """Precompute $\\Gamma_0^{-1}V$ and the Gaussian.
+
+        Args:
+            prior (FiberAnglePrior): The reference measure.
+            eigenvectors (np.ndarray): $V$, `(n, K)`, $\\Gamma_0^{-1}$-orthonormal.
+            metric (np.ndarray): $G$, symmetric positive definite, `(K, K)`.
+
+        Raises:
+            ValueError: If the metric does not match the eigenvectors or is not symmetric.
+        """
+        size = eigenvectors.shape[1]
+        if metric.shape != (size, size):
+            raise ValueError(f"The metric has shape {metric.shape}, expected {(size, size)}.")
+        if not np.allclose(metric, metric.T, rtol=1e-8, atol=1e-10 * np.abs(metric).max()):
+            raise ValueError("The metric is not symmetric.")
+        prior_weighted = np.stack(
+            [prior.apply_precision_operator(eigenvectors[:, i]) for i in range(size)], axis=1
+        )
+        self._local = LaplaceBlockGaussian(
+            prior, eigenvectors, prior_weighted, 0.5 * (metric + metric.T)
+        )
+
+    # ----------------------------------------------------------------------------------------------
+    @override
+    def at(self, state: np.ndarray[tuple[int], np.dtype[np.float64]]) -> LaplaceBlockGaussian:
+        return self._local

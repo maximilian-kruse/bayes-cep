@@ -16,6 +16,10 @@ Functions:
     load_used_vertex_mask: The vertices that enter the forward model, without building a posterior.
 """
 
+import faulthandler
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -106,6 +110,26 @@ class AssembledPosteriorComponents:
 
 
 # ==================================================================================================
+BUILD_HANG_TIMEOUT_SECONDS = 900
+
+
+@contextmanager
+def _hang_watchdog(seconds: int = BUILD_HANG_TIMEOUT_SECONDS) -> Iterator[None]:
+    """Dump the stack of every thread to stderr and end the process if the block takes longer than
+    `seconds`.
+
+    Building the posterior takes about 30 s, but some jobs have stayed in it for hours at full CPU
+    load on a node (the dolfinx JIT compilation of the prior forms, the MPI initialization or a
+    thread pool are the suspects). Without this they run until the time limit and say nothing; with
+    it they leave the stack that shows where they are stuck, in the log of the job."""
+    faulthandler.dump_traceback_later(seconds, exit=True, file=sys.stderr)
+    try:
+        yield
+    finally:
+        faulthandler.cancel_dump_traceback_later()
+
+
+# ==================================================================================================
 def assemble_posterior(
     problem: InferenceProblemConfig,
     steps: StepReporter,
@@ -130,7 +154,7 @@ def assemble_posterior(
             position is not an index of the observations.
     """
     builder, data = _load_posterior_builder(problem, steps, logger, observation_positions)
-    with steps.step("Building the posterior"):
+    with steps.step("Building the posterior"), _hang_watchdog():
         components = builder.build_components()
         log_posterior = components.to_log_posterior(builder.posterior_logger)
     return AssembledPosterior(log_posterior, data, components.forward_map)
@@ -157,7 +181,7 @@ def assemble_posterior_components(
         ValueError: If the preprocessed data does not belong to the mesh in `raw_dir`.
     """
     builder, data = _load_posterior_builder(problem, steps, logger)
-    with steps.step("Building the posterior components"):
+    with steps.step("Building the posterior components"), _hang_watchdog():
         components = builder.build_components()
     return AssembledPosteriorComponents(components, data)
 

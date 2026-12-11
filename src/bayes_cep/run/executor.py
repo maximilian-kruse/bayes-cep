@@ -92,8 +92,8 @@ class ExecutorSettings:
             process, with console output; the resource settings below do not apply. `"slurm"`
             submits the tasks to the SLURM cluster as a job array.
         time_min (int): Wall-clock limit per run, in minutes (SLURM only).
-        cpus_per_task (int): Cores per run; also the thread count of numpy and BLAS, but not of
-            jax (SLURM only).
+        cpus_per_task (int): Cores per run (SLURM only). They are for jax; numpy and BLAS use
+            `blas_threads`, not these.
         mem_gb (int | None): Memory per run in GB; the cluster default if `None` (SLURM only).
         partition (str | None): SLURM partition; the cluster default if `None`.
         gpus_per_task (int): GPUs per run (SLURM only); `0` requests none. With GPUs the job also
@@ -106,6 +106,12 @@ class ExecutorSettings:
             in it. `None` runs them with the interpreter of the submitting process.
         max_parallel (int | None): Maximum number of runs executing at once; unlimited if `None`
             (SLURM only).
+        blas_threads (int): Thread count of numpy's BLAS and OpenMP (SLURM only). One by default:
+            the dense linear algebra of the runs is small, and the spin barrier of a multithreaded
+            BLAS call can stall for hours on a node whose cores other jobs overuse, at full CPU
+            load. Defaults to `1`.
+        exclude_nodes (tuple[str, ...]): Nodes the runs must not use, e.g. one on which jobs hang
+            (SLURM only). Defaults to none.
     """
 
     cluster: Literal["local", "slurm"] = "local"
@@ -116,10 +122,14 @@ class ExecutorSettings:
     gpus_per_task: int = 0
     pixi_environment: str | None = None
     max_parallel: int | None = None
+    blas_threads: int = 1
+    exclude_nodes: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.cluster not in ("local", "slurm"):
             raise ValueError(f"cluster must be 'local' or 'slurm', got {self.cluster!r}.")
+        if self.blas_threads < 1:
+            raise ValueError(f"blas_threads must be positive, got {self.blas_threads}.")
         if self.gpus_per_task < 0:
             raise ValueError(f"gpus_per_task must not be negative, got {self.gpus_per_task}.")
 
@@ -280,9 +290,12 @@ class Executor:
             "slurm_partition": settings.partition,
             "slurm_gres": f"gpu:{settings.gpus_per_task}" if settings.gpus_per_task else None,
             "slurm_array_parallelism": settings.max_parallel,
+            "slurm_exclude": ",".join(settings.exclude_nodes) or None,
             "slurm_setup": [
-                f"export OMP_NUM_THREADS={settings.cpus_per_task}",
-                f"export OPENBLAS_NUM_THREADS={settings.cpus_per_task}",
+                f"export OMP_NUM_THREADS={settings.blas_threads}",
+                f"export OPENBLAS_NUM_THREADS={settings.blas_threads}",
+                f"export MKL_NUM_THREADS={settings.blas_threads}",
+                f"export BLIS_NUM_THREADS={settings.blas_threads}",
                 *(["export XLA_PYTHON_CLIENT_PREALLOCATE=false"] if settings.gpus_per_task else []),
                 *jit_cache_setup(),
             ],

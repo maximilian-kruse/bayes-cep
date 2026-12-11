@@ -43,10 +43,8 @@ from ls_bayesian.mcmc.model import MCMCModel
 from bayes_cep.laplace.calibration import CalibratedGaussianRecord
 from bayes_cep.laplace.reference_covariance import PriorReferenceCovariance
 from bayes_cep.mcmc.measures import (
-    CenteredGaussianMeasure,
     LikelihoodTargetMeasure,
     LowRankGaussianMeasure,
-    MeanTiltedTargetMeasure,
     PriorGaussianMeasure,
 )
 from bayes_cep.run.config import RunConfig
@@ -185,10 +183,9 @@ class HmcTrajectoryRun(Run[HmcTrajectoryRunConfig]):
                 f"state_rows reach {max(config.state_rows)}, there are {pilot.states.shape[0]}."
             )
 
-        target = MeanTiltedTargetMeasure(
-            LikelihoodTargetMeasure(assembled.components.to_log_posterior()), prior
-        )
-        reference = CenteredGaussianMeasure(PriorGaussianMeasure(prior))
+        target = LikelihoodTargetMeasure(assembled.components.to_log_posterior())
+        reference = PriorGaussianMeasure(prior)
+        shift = np.asarray(prior.mean_vector, dtype=np.float64)
         approximation = LowRankGaussianMeasure(gaussian)
         algorithm = PHMCAlgorithm(
             MCMCModel(target=target, reference=reference, approximation=approximation),
@@ -211,7 +208,7 @@ class HmcTrajectoryRun(Run[HmcTrajectoryRunConfig]):
         gradients_before = algorithm.num_gradient_evaluations
         with steps.step("Integrating the trajectories"):
             for position, row in enumerate(config.state_rows):
-                state = pilot.states[row]
+                state = pilot.states[row] - shift  # the algorithm works on u - m
                 rng = np.random.default_rng([config.seed, int(row)])
                 for draw in range(config.num_trajectories):
                     velocity = approximation.apply_covariance_factorization(

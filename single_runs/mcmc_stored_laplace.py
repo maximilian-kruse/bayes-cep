@@ -25,7 +25,7 @@ from ls_bayesian.lowrank.eigensolvers import GeneralizedEigenpairs
 from ls_bayesian.lowrank.gaussian import LowRankGaussian
 
 from bayes_cep.laplace.reference_covariance import PriorReferenceCovariance
-from bayes_cep.mcmc.builder import MCMCAlgorithmName, MmalaSettings
+from bayes_cep.mcmc.builder import MCMCAlgorithmName, MhmcSettings, MmalaSettings
 from bayes_cep.mcmc.local_preconditioner import LaplaceBlockPreconditioner
 from bayes_cep.mcmc.measures import LowRankGaussianMeasure
 from bayes_cep.optimization.initial_guess import (
@@ -89,6 +89,10 @@ class StoredLaplaceMcmcRunConfig(McmcRunConfig):
             self.sampler, MmalaSettings
         ):
             raise ValueError("The algorithm MMALA takes MmalaSettings, and only it.")
+        if (self.sampler.algorithm is MCMCAlgorithmName.MHMC) != isinstance(
+            self.sampler, MhmcSettings
+        ):
+            raise ValueError("The algorithm MHMC takes MhmcSettings, and only it.")
 
 
 # ==================================================================================================
@@ -150,7 +154,7 @@ class StoredLaplaceMcmcRun(McmcRun):
             f"to {eigenvalues.min():.3e}"
         )
         preconditioner = None
-        if isinstance(config.sampler, MmalaSettings):
+        if isinstance(config.sampler, (MmalaSettings, MhmcSettings)):
             components = assembled.components
             block_size = config.sampler.block_size
             with steps.step(f"Preconditioner of the manifold MALA (block of {block_size})"):
@@ -158,7 +162,9 @@ class StoredLaplaceMcmcRun(McmcRun):
                     prior,
                     eigenvalues,
                     eigenvectors,
-                    lambda state: project_gauss_newton_hessian(components, state, eigenvectors),
+                    lambda state, indices: project_gauss_newton_hessian(
+                        components, state, eigenvectors[:, indices]
+                    ),
                     config.sampler.block_size,
                 )
         return SamplingProblem(

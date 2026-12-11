@@ -23,6 +23,7 @@ from ls_bayesian.common.logging import BaseLogger
 from ls_bayesian.mcmc import output
 from ls_bayesian.mcmc.algorithm import MCMCAlgorithm
 from ls_bayesian.mcmc.algorithms.mala import MALAAlgorithm
+from ls_bayesian.mcmc.algorithms.mhmc import MHMCAlgorithm
 from ls_bayesian.mcmc.algorithms.mmala import MMALAAlgorithm, StatePreconditioner
 from ls_bayesian.mcmc.algorithms.pcn import PCNAlgorithm
 from ls_bayesian.mcmc.algorithms.phmc import PHMCAlgorithm
@@ -35,9 +36,7 @@ from ls_bayesian.mcmc.storage import ZarrStorage
 from ls_bayesian.posterior.posterior import LogPosterior
 
 from bayes_cep.mcmc.measures import (
-    CenteredGaussianMeasure,
     LikelihoodTargetMeasure,
-    MeanTiltedTargetMeasure,
     PriorGaussianMeasure,
 )
 
@@ -60,12 +59,16 @@ class MCMCAlgorithmName(Enum):
         PMALA: MALA preconditioned by the covariance of a Gaussian approximation of the posterior,
             the state-independent case of the infinite-dimensional manifold MALA (Beskos et al.,
             2017, Algorithm 3.7). It collapses to `MALA` for the prior as approximation. It states
-            the potential relative to a centred reference measure; a prior mean is moved into the
-            potential (see `MeanTiltedTargetMeasure`), so any prior mean works.
+            the potential relative to a centred reference measure and centres itself on the prior mean,
+            so any prior mean works.
         MMALA: Simplified manifold MALA with a state-dependent preconditioner $K(u)$ (Beskos et al.,
             2017, Algorithm 3.7), given to the builder as a `StatePreconditioner`; the step width
             is the $\\delta$ of `PMALA`. It states the potential relative to a centred reference
             measure like `PMALA`.
+        MHMC: Hamiltonian Monte Carlo with a state-dependent preconditioner $K(u)$, the
+            infinite-dimensional manifold HMC of Beskos et al. (2017), Algorithm 3.11, given to the
+            builder as a `StatePreconditioner`; step width, number of steps and jitter as for
+            `PHMC` (in `MhmcSettings`). It needs no second derivatives.
         PHMC: Hamiltonian Monte Carlo on function space with the Gaussian approximation as the
             mass matrix (the state-independent case of the infinite-dimensional manifold HMC of
             Beskos et al., 2017, Sec. 3.3). The step width is the angle of one leapfrog step; the
@@ -80,6 +83,7 @@ class MCMCAlgorithmName(Enum):
     PMALA = "pmala"
     PHMC = "phmc"
     MMALA = "mmala"
+    MHMC = "mhmc"
 
     @property
     def requires_approximation(self) -> bool:
@@ -89,6 +93,7 @@ class MCMCAlgorithmName(Enum):
             MCMCAlgorithmName.PMALA,
             MCMCAlgorithmName.PHMC,
             MCMCAlgorithmName.MMALA,
+            MCMCAlgorithmName.MHMC,
         )
 
 
@@ -154,6 +159,7 @@ class MCMCSettings:
                 | MCMCAlgorithmName.PMALA
                 | MCMCAlgorithmName.PHMC
                 | MCMCAlgorithmName.MMALA
+                | MCMCAlgorithmName.MHMC
             ):
                 if self.step_width <= 0:
                     raise ValueError(
@@ -220,6 +226,34 @@ class MmalaSettings(MCMCSettings):
 
 
 # ==================================================================================================
+@dataclass(frozen=True, kw_only=True)
+class MhmcSettings(MCMCSettings):
+    r"""`MCMCSettings` of the manifold HMC: those of `HmcSettings` and of `MmalaSettings`.
+
+    Attributes:
+        num_steps (int): Number of leapfrog steps $I$ of a trajectory.
+        jitter (float): Relative half width of the uniform distribution of the step angle.
+        block_size (int): Number of Laplace coefficients (those of largest eigenvalue) with the
+            local Gauss-Newton metric; 0 is the fixed Laplace preconditioner, which is PHMC.
+    """
+
+    num_steps: int
+    jitter: float
+    block_size: int
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.algorithm is not MCMCAlgorithmName.MHMC:
+            raise ValueError(f"MhmcSettings are for the algorithm MHMC, got {self.algorithm.name}.")
+        if self.num_steps < 1 or self.block_size < 0:
+            raise ValueError("num_steps must be positive and block_size non-negative.")
+        if not 0 <= self.jitter < 1:
+            raise ValueError(f"jitter must be in [0, 1), got {self.jitter}.")
+        if (1 + self.jitter) * self.step_width >= 3.141592653589793:
+            raise ValueError("The largest step angle (1 + jitter) * step_width must be below pi.")
+
+
+# ==================================================================================================
 class MCMCBuilder:
     """Builds a `Sampler` from a posterior and `MCMCSettings`; the prior is `LogPosterior.prior`.
 
@@ -266,8 +300,12 @@ class MCMCBuilder:
             raise ValueError(f"The algorithm {algorithm.name} needs an approximation.")
         if not algorithm.requires_approximation and approximation is not None:
             raise ValueError(f"The algorithm {algorithm.name} does not use an approximation.")
-        if (algorithm is MCMCAlgorithmName.MMALA) != (preconditioner is not None):
-            raise ValueError("Only the algorithm MMALA takes a preconditioner, and it needs one.")
+        if (algorithm in (MCMCAlgorithmName.MMALA, MCMCAlgorithmName.MHMC)) != (
+            preconditioner is not None
+        ):
+            raise ValueError(
+                "Only the algorithms MMALA and MHMC take a preconditioner, and they need one."
+            )
         self._preconditioner = preconditioner
         self._settings = settings
         self._log_posterior = log_posterior
@@ -312,6 +350,8 @@ class MCMCBuilder:
                 algorithm = self._build_phmc(model, target, reference)
             case MCMCAlgorithmName.MMALA:
                 algorithm = self._build_mmala(target, reference)
+            case MCMCAlgorithmName.MHMC:
+                algorithm = self._build_mhmc(target, reference)
         storage_settings = self._settings.storage
         storage = ZarrStorage(
             save_directory=self._output_dir / SAMPLE_STORE_NAME,
@@ -326,43 +366,44 @@ class MCMCBuilder:
     def _build_pmala(
         self, model: MCMCModel, target: LikelihoodTargetMeasure, reference: PriorGaussianMeasure
     ) -> MCMCAlgorithm:
-        """Build PMALA, which states the potential relative to a centred reference measure: the
-        prior mean is moved into the potential, and the state stays the angle. For a zero mean
-        this is the plain algorithm. The preconditioner's mean is never read by PMALA."""
-        centered_model = MCMCModel(
-            target=MeanTiltedTargetMeasure(target, self._log_posterior.prior),
-            reference=CenteredGaussianMeasure(reference),
-            approximation=model.approximation,
-        )
-        return PMALAAlgorithm(centered_model, self._settings.step_width)
+        """Build PMALA; it centres itself on the mean of the prior."""
+        return PMALAAlgorithm(model, self._settings.step_width)
 
     # ----------------------------------------------------------------------------------------------
     def _build_mmala(
         self, target: LikelihoodTargetMeasure, reference: PriorGaussianMeasure
     ) -> MCMCAlgorithm:
-        """Build the manifold MALA, with the potential relative to the centred reference measure as
-        for PMALA."""
+        """Build the manifold MALA; it centres itself on the mean of the prior."""
         assert self._preconditioner is not None
-        centered_model = MCMCModel(
-            target=MeanTiltedTargetMeasure(target, self._log_posterior.prior),
-            reference=CenteredGaussianMeasure(reference),
+        model = MCMCModel(target=target, reference=reference)
+        return MMALAAlgorithm(model, self._settings.step_width, self._preconditioner)
+
+    # ----------------------------------------------------------------------------------------------
+    def _build_mhmc(
+        self, target: LikelihoodTargetMeasure, reference: PriorGaussianMeasure
+    ) -> MCMCAlgorithm:
+        """Build the manifold HMC; it centres itself on the mean of the prior."""
+        assert self._preconditioner is not None
+        if not isinstance(self._settings, MhmcSettings):
+            raise ValueError("The algorithm MHMC needs MhmcSettings.")
+        model = MCMCModel(target=target, reference=reference)
+        return MHMCAlgorithm(
+            model,
+            self._settings.step_width,
+            self._settings.num_steps,
+            self._preconditioner,
+            self._settings.jitter,
         )
-        return MMALAAlgorithm(centered_model, self._settings.step_width, self._preconditioner)
 
     # ----------------------------------------------------------------------------------------------
     def _build_phmc(
         self, model: MCMCModel, target: LikelihoodTargetMeasure, reference: PriorGaussianMeasure
     ) -> MCMCAlgorithm:
-        """Build PHMC, with the potential relative to the centred reference measure as for PMALA."""
+        """Build PHMC; it centres itself on the mean of the prior."""
         if not isinstance(self._settings, HmcSettings):
             raise ValueError("The algorithm PHMC needs HmcSettings (num_steps and jitter).")
-        centered_model = MCMCModel(
-            target=MeanTiltedTargetMeasure(target, self._log_posterior.prior),
-            reference=CenteredGaussianMeasure(reference),
-            approximation=model.approximation,
-        )
         return PHMCAlgorithm(
-            centered_model,
+            model,
             self._settings.step_width,
             self._settings.num_steps,
             self._settings.jitter,

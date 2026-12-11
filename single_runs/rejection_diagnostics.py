@@ -51,10 +51,8 @@ from ls_bayesian.mcmc.model import MCMCModel
 from bayes_cep.laplace.calibration import CalibratedGaussianRecord
 from bayes_cep.laplace.reference_covariance import PriorReferenceCovariance
 from bayes_cep.mcmc.measures import (
-    CenteredGaussianMeasure,
     LikelihoodTargetMeasure,
     LowRankGaussianMeasure,
-    MeanTiltedTargetMeasure,
     PriorGaussianMeasure,
 )
 from bayes_cep.run.config import RunConfig
@@ -281,7 +279,7 @@ class _InstrumentedPMALA(PMALAAlgorithm):
     """PMALA with its state evaluation and transition potential made available."""
 
     def evaluate(self, state: _VectorType):  # noqa: ANN201 - the cache type is private
-        """Potential, score and preconditioned score at `state`."""
+        """Potential and drift at `state`, the centered state $u - \\bar m$."""
         return self._evaluate_state_and_cache(state)
 
     def transition_potential(self, state: _VectorType, other: _VectorType, cache) -> float:  # noqa: ANN001
@@ -302,7 +300,7 @@ def _quadratic_terms(
     w$ and the innovation $w$ of the algorithm."""
     rho = (2 - step_width) / (2 + step_width)
     scale = np.sqrt(8 * step_width) / (2 + step_width)
-    g = state - cache.preconditioned_score
+    g = cache.drift
     innovation = (other - rho * state) / scale
     correction = np.sqrt(step_width / 2) * g - innovation
     correction_forms, _ = split.forms(correction)
@@ -379,10 +377,9 @@ class RejectionDiagnosticsRun(Run[RejectionDiagnosticsRunConfig]):
                 f"state_rows reach {max(config.state_rows)}, there are {pilot.states.shape[0]}."
             )
 
-        target = MeanTiltedTargetMeasure(
-            LikelihoodTargetMeasure(assembled.components.to_log_posterior()), prior
-        )
-        reference = CenteredGaussianMeasure(PriorGaussianMeasure(prior))
+        target = LikelihoodTargetMeasure(assembled.components.to_log_posterior())
+        reference = PriorGaussianMeasure(prior)
+        shift = np.asarray(prior.mean_vector, dtype=np.float64)
         approximation = LowRankGaussianMeasure(gaussian)
         model = MCMCModel(target=target, reference=reference, approximation=approximation)
         algorithm_for = {width: _InstrumentedPMALA(model, width) for width in config.step_widths}
@@ -427,10 +424,10 @@ class RejectionDiagnosticsRun(Run[RejectionDiagnosticsRunConfig]):
         start = time.perf_counter()
         with steps.step("Evaluating the proposals"):
             for position, row in enumerate(config.state_rows):
-                state = pilot.states[row]
+                state = pilot.states[row] - shift  # the algorithm works on u - m
                 cache = base_algorithm.evaluate(state)
                 state_parts = split.parts(state)
-                score_parts = split.parts(state - cache.preconditioned_score)
+                score_parts = split.parts(cache.drift)
                 rng = np.random.default_rng([config.seed, int(row)])
                 for proposal_index in range(config.num_proposals):
                     noise = approximation.apply_covariance_factorization(
@@ -450,9 +447,7 @@ class RejectionDiagnosticsRun(Run[RejectionDiagnosticsRunConfig]):
                         proposal_cache = base_algorithm.evaluate(proposal)
                         evaluations += 1
                         proposal_parts = split.parts(proposal)
-                        proposal_score_parts = split.parts(
-                            proposal - proposal_cache.preconditioned_score
-                        )
+                        proposal_score_parts = split.parts(proposal_cache.drift)
                         terms = _mixed_terms(
                             split, widths, state_parts, score_parts, proposal_parts
                         ) - _mixed_terms(
@@ -476,7 +471,7 @@ class RejectionDiagnosticsRun(Run[RejectionDiagnosticsRunConfig]):
                         algorithm = algorithm_for[width]
                         rho = (2 - width) / (2 + width)
                         scale = np.sqrt(8 * width) / (2 + width)
-                        g = state - cache.preconditioned_score
+                        g = cache.drift
                         increment = (rho - 1) * state + scale * (np.sqrt(width / 2) * g + noise)
                         index = (position, d, proposal_index)
 

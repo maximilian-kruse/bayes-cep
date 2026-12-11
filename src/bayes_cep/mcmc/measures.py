@@ -151,6 +151,18 @@ class PriorGaussianMeasure(GaussianMeasure):
     ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
         return self._prior.apply_precision_operator(vector)
 
+    # ----------------------------------------------------------------------------------------------
+    @override
+    def compute_drift(
+        self,
+        state: np.ndarray[tuple[int], np.dtype[np.float64]],
+        gradient: np.ndarray[tuple[int], np.dtype[np.float64]],
+    ) -> tuple[
+        np.ndarray[tuple[int], np.dtype[np.float64]], np.ndarray[tuple[int], np.dtype[np.float64]]
+    ]:
+        """$K = C$: $g = -C\\nabla\\Phi$ and $C^{-1}g = -\\nabla\\Phi$."""
+        return -self.apply_covariance_operator(gradient), -np.asarray(gradient)
+
 
 # ==================================================================================================
 class CenteredGaussianMeasure(GaussianMeasure):
@@ -199,6 +211,18 @@ class CenteredGaussianMeasure(GaussianMeasure):
         self, vector: np.ndarray[tuple[int], np.dtype[np.float64]]
     ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
         return self._measure.apply_precision_operator(vector)
+
+    # ----------------------------------------------------------------------------------------------
+    @override
+    def compute_drift(
+        self,
+        state: np.ndarray[tuple[int], np.dtype[np.float64]],
+        gradient: np.ndarray[tuple[int], np.dtype[np.float64]],
+    ) -> tuple[
+        np.ndarray[tuple[int], np.dtype[np.float64]], np.ndarray[tuple[int], np.dtype[np.float64]]
+    ]:
+        """$K = C$: $g = -C\\nabla\\Phi$ and $C^{-1}g = -\\nabla\\Phi$."""
+        return -self.apply_covariance_operator(gradient), -np.asarray(gradient)
 
 
 # ==================================================================================================
@@ -252,6 +276,17 @@ class LowRankGaussianMeasure(GaussianMeasure):
         self, vector: np.ndarray[tuple[int], np.dtype[np.float64]]
     ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
         return self._gaussian.apply_precision_operator(vector)
+
+    # ----------------------------------------------------------------------------------------------
+    @override
+    def compute_drift(
+        self,
+        state: np.ndarray[tuple[int], np.dtype[np.float64]],
+        gradient: np.ndarray[tuple[int], np.dtype[np.float64]],
+    ) -> tuple[
+        np.ndarray[tuple[int], np.dtype[np.float64]], np.ndarray[tuple[int], np.dtype[np.float64]]
+    ]:
+        return self._gaussian.compute_drift(state, gradient)
 
     # ----------------------------------------------------------------------------------------------
     @override

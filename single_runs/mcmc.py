@@ -40,6 +40,7 @@ from bayes_cep.mcmc.builder import (
     HmcSettings,
     MCMCBuilder,
     MCMCSettings,
+    MhmcSettings,
     MmalaSettings,
 )
 from bayes_cep.optimization.initial_guess import (
@@ -136,7 +137,8 @@ class McmcRunConfig(RunConfig):
             prior), the `.npy` file of a state, one angle [rad] per vertex (e.g.
             `map_estimate.npy` of a MAP run of the same problem), or a state of a stored chain of
             the same posterior (e.g. the last one).
-        sampler (MCMCSettings | HmcSettings | MmalaSettings): Sampling algorithm, step width and
+        sampler (MCMCSettings | HmcSettings | MmalaSettings | MhmcSettings): Sampling algorithm,
+            step width and
             sample storage; `HmcSettings` for PHMC, with its trajectory, `MmalaSettings` for MMALA,
             with its block size.
         diagnostics (ChainDiagnosticsSettings): Burn-in, lags and plotted vertices of the chain
@@ -150,7 +152,7 @@ class McmcRunConfig(RunConfig):
     initial_state: (
         PriorMeanInitialGuess | PriorSampleInitialGuess | FileInitialGuess | ChainStateInitialGuess
     )
-    sampler: MCMCSettings | HmcSettings | MmalaSettings
+    sampler: MCMCSettings | HmcSettings | MmalaSettings | MhmcSettings
     diagnostics: ChainDiagnosticsSettings
     num_samples: int
     seed: int

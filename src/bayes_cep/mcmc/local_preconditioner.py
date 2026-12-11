@@ -92,6 +92,24 @@ class LaplaceBlockGaussian(LocalGaussian):
 
     # ----------------------------------------------------------------------------------------------
     @override
+    def compute_drift(
+        self,
+        state: np.ndarray[tuple[int], np.dtype[np.float64]],
+        gradient: np.ndarray[tuple[int], np.dtype[np.float64]],
+    ) -> tuple[
+        np.ndarray[tuple[int], np.dtype[np.float64]], np.ndarray[tuple[int], np.dtype[np.float64]]
+    ]:
+        """$g = VDP^Tu - K\\nabla\\Phi$ and $\\Gamma_0^{-1}g = PD(P^Tu + V^T\\nabla\\Phi) -
+        \\nabla\\Phi$, $D = I - G^{-1}$, $P = \\Gamma_0^{-1}V$: no reference precision is applied
+        to the state or the gradient."""
+        deviation = self._inverse_correction @ (self._prior_weighted.T @ state)
+        gradient_coefficients = self._inverse_correction @ (self._eigenvectors.T @ gradient)
+        drift = self._eigenvectors @ deviation - self.apply_covariance_operator(gradient)
+        precision_drift = self._prior_weighted @ (deviation + gradient_coefficients) - gradient
+        return drift, precision_drift
+
+    # ----------------------------------------------------------------------------------------------
+    @override
     def apply_covariance_factorization(
         self, random_vector: np.ndarray[tuple[int], np.dtype[np.float64]]
     ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
@@ -117,7 +135,7 @@ class LaplaceBlockPreconditioner(StatePreconditioner):
         prior: FiberAnglePrior,
         eigenvalues: np.ndarray,
         eigenvectors: np.ndarray,
-        gauss_newton: Callable[[np.ndarray], np.ndarray],
+        gauss_newton: Callable[[np.ndarray, np.ndarray], np.ndarray],
         block_size: int,
     ) -> None:
         """Precompute $\\Gamma_0^{-1}V$.
@@ -126,7 +144,8 @@ class LaplaceBlockPreconditioner(StatePreconditioner):
             prior (FiberAnglePrior): The reference measure.
             eigenvalues (np.ndarray): Laplace eigenvalues $\\lambda_i$, `(K,)`.
             eigenvectors (np.ndarray): $V$, `(n, K)`.
-            gauss_newton (Callable): State to $K_c(u) = V^TH(u)V$, `(K, K)`.
+            gauss_newton (Callable): State and the indices of the local block to the block
+                $V_D^TH(u)V_D$ of $K_c(u) = V^TH(u)V$, `(D, D)`: one product per index.
             block_size (int): Number of coefficients with the local metric; 0 for none.
         """
         if block_size < 0:
@@ -152,9 +171,9 @@ class LaplaceBlockPreconditioner(StatePreconditioner):
             if self._fixed is None:
                 self._fixed = self._build(metric)
             return self._fixed
-        local = np.eye(self._eigenvalues.size) + self._gauss_newton(state)
+        block = np.eye(self._block_size) + self._gauss_newton(state, self._leading)
         self.num_gauss_newton_evaluations += 1
-        metric[np.ix_(self._leading, self._leading)] = local[np.ix_(self._leading, self._leading)]
+        metric[np.ix_(self._leading, self._leading)] = block
         return self._build(0.5 * (metric + metric.T))
 
     # ----------------------------------------------------------------------------------------------

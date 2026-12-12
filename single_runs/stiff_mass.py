@@ -57,7 +57,8 @@ class StiffMassRunConfig(RunConfig):
         chain_paths (tuple[Path, ...]): Zarr stores of finished chains of `problem`.
         burn_in (int): Samples discarded from the start of each chain.
         states_per_chain (int): States of each chain, evenly spaced after the burn-in.
-        ranks (tuple[int, ...]): Ranks of the correction, one metric each.
+        ranks (tuple[int, ...]): Ranks of the correction, one metric each; `0` is the Laplace
+            metric $\\mathrm{diag}(1 + \\lambda_i)$, e.g. as the control of a sampling run.
     """
 
     problem: InferenceProblemConfig
@@ -70,8 +71,8 @@ class StiffMassRunConfig(RunConfig):
     def __post_init__(self) -> None:
         if len(self.chain_paths) == 0 or self.states_per_chain < 1 or self.burn_in < 0:
             raise ValueError("Chains, states_per_chain >= 1 and burn_in >= 0 are needed.")
-        if len(self.ranks) == 0 or min(self.ranks) < 1:
-            raise ValueError("ranks must be non-empty and positive.")
+        if len(self.ranks) == 0 or min(self.ranks) < 0:
+            raise ValueError("ranks must be non-empty and not negative.")
 
 
 # ==================================================================================================

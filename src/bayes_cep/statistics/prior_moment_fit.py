@@ -9,9 +9,20 @@ ones.
 
 The statistics are, for the doubled angle $e^{2i\theta}$ of the simplices,
 
-- the correlation $C_k$ = mean of $\cos(2(\theta_i - \theta_j))$ over random simplex pairs whose
-  centroid distance (Euclidean or geodesic, in mesh units) is in the distance bin $k$, which is one
-  for equal fibers and zero for independent ones, and
+- the correlation $C_k$ of the angles $(\alpha, \beta)$ of the simplex pairs whose centroid distance
+  (Euclidean or geodesic, in mesh units) is in the distance bin $k$, of one of two kinds
+  (`MomentFitSettings.correlation_type`, see `CorrelationType`):
+  the cosine correlation, the mean of $\cos 2(\alpha - \beta)$, which is one for equal fibers but
+  tends to $R^2$ for independent ones (the real part of $\mathbb{E}[z_\alpha \bar z_\beta]$ with
+  $z = e^{2i\theta}$, not centred); or the sine correlation, the circular correlation coefficient of
+  Jammalamadaka and SenGupta (2001, Section 8.2) applied to the doubled angles,
+
+  $$C_k = \frac{\sum_m \sin 2(\alpha_m - \mu_k)\,\sin 2(\beta_m - \nu_k)}
+  {\sqrt{\sum_m \sin^2 2(\alpha_m - \mu_k)\,\sum_m \sin^2 2(\beta_m - \nu_k)}},$$
+
+  with the sums over the pairs $m$ of the bin and $\mu_k$, $\nu_k$ the axial means of the first and
+  second angles of these pairs. It is one for equal fibers, zero for independent ones, and does not
+  depend on a common mean direction; and
 - the concentration $R = |\operatorname{mean} e^{2i\theta}|$ over all simplices.
 
 $C_k$ as a function of the distance mainly tells the correlation length (set by $\kappa$), and $R$
@@ -77,6 +88,23 @@ class DistanceMetric(StrEnum):
 
 
 # ==================================================================================================
+class CorrelationType(StrEnum):
+    """Correlation of the angles of the simplex pairs in a distance bin.
+
+    Attributes:
+        COSINE: Mean $\\cos 2(\\alpha - \\beta)$; one for equal fibers, but $R^2$ (not zero) for
+            independent ones. The statistic of the studies up to 261018.
+        SINE: Circular correlation coefficient of Jammalamadaka and SenGupta (2001, Section 8.2)
+            of the doubled angles: the correlation of $\\sin 2(\\alpha - \\mu)$ and
+            $\\sin 2(\\beta - \\nu)$ with the axial means $\\mu$, $\\nu$ of the first and second
+            angles of the pairs in the bin; zero for independent fibers.
+    """
+
+    COSINE = "cosine"
+    SINE = "sine"
+
+
+# ==================================================================================================
 @dataclass(frozen=True)
 class MomentFitSettings:
     """Parameters of the statistics and of the simulation.
@@ -98,6 +126,10 @@ class MomentFitSettings:
         seed (int): Seed of the pairs and of the prior samples.
         smoothing_scale (float): Scale of the smoothing applied to every prior sample before the
             statistics (`0` for none); the observed field must be smoothed in the same way.
+        correlation_type (CorrelationType): The correlation of the pairs (see the module
+            docstring). The only setting with a default: it was added after the first studies,
+            whose stored configurations do not have it, and `COSINE` reproduces them. The reference
+            configuration sets it explicitly.
     """
 
     distance_bin_edges: tuple[float, ...]
@@ -109,6 +141,7 @@ class MomentFitSettings:
     num_prior_samples: int
     seed: int
     smoothing_scale: float
+    correlation_type: CorrelationType = CorrelationType.COSINE
 
 
 # ==================================================================================================
@@ -117,8 +150,10 @@ class AxialMoments:
     """The statistics of a per-simplex angle field.
 
     Attributes:
-        correlation (np.ndarray): Mean $\\cos 2\\Delta$ per distance bin, shape `(num_bins,)`; `nan`
-            for a bin without pairs.
+        correlation (np.ndarray): The correlation $C_k$ of the pairs per distance bin (of the
+            `CorrelationType` it was computed with), shape `(num_bins,)`; `nan` for a bin without
+            pairs, and for the sine correlation also for a bin in which the angles of the first or
+            of the second pair members do not vary.
         concentration (float): The concentration $R$.
     """
 
@@ -294,6 +329,7 @@ def compute_axial_moments(
     simplex_angles: np.ndarray[tuple[int], np.dtype[np.float64]],
     pairs: tuple[np.ndarray, np.ndarray, np.ndarray],
     num_bins: int,
+    correlation_type: CorrelationType,
 ) -> AxialMoments:
     """Compute the statistics of a per-simplex angle field.
 
@@ -301,18 +337,67 @@ def compute_axial_moments(
         simplex_angles (np.ndarray): Angles in radians, shape `(num_simplices,)`.
         pairs (tuple[np.ndarray, np.ndarray, np.ndarray]): Output of `sample_distance_pairs`.
         num_bins (int): Number of distance bins.
+        correlation_type (CorrelationType): The correlation of the pairs in a bin.
 
     Returns:
         AxialMoments: Correlation per bin and concentration.
     """
     first, second, bins = pairs
-    cosine = np.cos(2.0 * (simplex_angles[first] - simplex_angles[second]))
     in_range = (bins >= 0) & (bins < num_bins)
-    sums = np.bincount(bins[in_range], weights=cosine[in_range], minlength=num_bins)
-    counts = np.bincount(bins[in_range], minlength=num_bins)
-    correlation = np.where(counts > 0, sums / np.maximum(counts, 1), np.nan)
+    first_angles = simplex_angles[first[in_range]]
+    second_angles = simplex_angles[second[in_range]]
+    bins = bins[in_range]
+    if correlation_type is CorrelationType.COSINE:
+        sums = np.bincount(
+            bins, weights=np.cos(2.0 * (first_angles - second_angles)), minlength=num_bins
+        )
+        counts = np.bincount(bins, minlength=num_bins)
+        correlation = np.where(counts > 0, sums / np.maximum(counts, 1), np.nan)
+    else:
+        correlation = _compute_sine_correlation(first_angles, second_angles, bins, num_bins)
     concentration = float(np.abs(np.mean(np.exp(2j * simplex_angles))))
     return AxialMoments(correlation, concentration)
+
+
+# ==================================================================================================
+def _compute_sine_correlation(
+    first_angles: np.ndarray[tuple[int], np.dtype[np.float64]],
+    second_angles: np.ndarray[tuple[int], np.dtype[np.float64]],
+    bins: np.ndarray[tuple[int], np.dtype[np.int64]],
+    num_bins: int,
+) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+    r"""Circular correlation coefficient of the doubled angles of the pairs in every bin.
+
+    Jammalamadaka and SenGupta (2001, Section 8.2), with $\alpha$, $\beta$ the doubled angles of
+    the first and the second pair members: $\sum_m \sin(\alpha_m - \mu)\sin(\beta_m - \nu)$
+    over $\sqrt{\sum_m \sin^2(\alpha_m - \mu) \sum_m \sin^2(\beta_m - \nu)}$, with $\mu$,
+    $\nu$ the mean directions of the $\alpha_m$ and the $\beta_m$ of the bin. The sample means of
+    the sines vanish at the mean direction, so the sums of squares are the variances.
+
+    Args:
+        first_angles (np.ndarray): Angles of the first members, shape `(num_pairs,)`.
+        second_angles (np.ndarray): Angles of the second members, same shape.
+        bins (np.ndarray): Distance bin of every pair, in `[0, num_bins)`.
+        num_bins (int): Number of distance bins.
+
+    Returns:
+        np.ndarray: The correlation per bin, shape `(num_bins,)`; `nan` for a bin without pairs or
+            in which the angles of the first or of the second members do not vary.
+    """
+    deviations = []
+    for angles in (first_angles, second_angles):
+        cosine_sums = np.bincount(bins, weights=np.cos(2.0 * angles), minlength=num_bins)
+        sine_sums = np.bincount(bins, weights=np.sin(2.0 * angles), minlength=num_bins)
+        axial_means = 0.5 * np.arctan2(sine_sums, cosine_sums)
+        deviations.append(np.sin(2.0 * (angles - axial_means[bins])))
+    first_deviations, second_deviations = deviations
+    cross = np.bincount(bins, weights=first_deviations * second_deviations, minlength=num_bins)
+    first_square = np.bincount(bins, weights=first_deviations**2, minlength=num_bins)
+    second_square = np.bincount(bins, weights=second_deviations**2, minlength=num_bins)
+    denominator = np.sqrt(first_square * second_square)
+    return np.where(
+        denominator > 0.0, cross / np.where(denominator > 0.0, denominator, 1.0), np.nan
+    )
 
 
 # ==================================================================================================
@@ -344,7 +429,9 @@ def fit_prior_parameters(
     connectivity = get_triangle_connectivity(mesh)
     vertex_to_simplex = interpolation.assemble_matrix(mesh.points, connectivity)
     pairs = sample_distance_pairs(mesh, settings)
-    observed = compute_axial_moments(observed_simplex_angles, pairs, num_bins)
+    observed = compute_axial_moments(
+        observed_simplex_angles, pairs, num_bins, settings.correlation_type
+    )
     dolfinx_mesh = create_dolfinx_mesh(mesh)
 
     fitted = slice(0, settings.num_fitted_bins)
@@ -364,7 +451,9 @@ def fit_prior_parameters(
                 if settings.smoothing_scale > 0.0:
                     sample, _ = smooth_axial_angle_field(mesh, sample, settings.smoothing_scale)
                 sample_moments.append(
-                    compute_axial_moments(vertex_to_simplex @ sample, pairs, num_bins)
+                    compute_axial_moments(
+                        vertex_to_simplex @ sample, pairs, num_bins, settings.correlation_type
+                    )
                 )
             correlation[row, column] = np.nanmean([m.correlation for m in sample_moments], axis=0)
             concentration[row, column] = np.mean([m.concentration for m in sample_moments])

@@ -67,7 +67,7 @@ from bayes_cep.preprocessing.prior_mean import (
 from bayes_cep.preprocessing.synthetic_observations import ObservationSamplingSettings
 from bayes_cep.statistics.correlation_length import CorrelationLengthSettings
 from bayes_cep.statistics.cross_validation import HeldOutSplitSettings
-from bayes_cep.statistics.prior_moment_fit import DistanceMetric, MomentFitSettings
+from bayes_cep.statistics.prior_moment_fit import CorrelationType, DistanceMetric, MomentFitSettings
 from single_runs.heldout import HeldOutMapRunConfig
 from single_runs.inference import InferenceProblemConfig
 from single_runs.laplace import LaplaceRunConfig
@@ -125,6 +125,9 @@ MOMENT_FIT_NUM_SOURCE_SIMPLICES = 400
 MOMENT_FIT_CONCENTRATION_WEIGHT = 6.0
 MOMENT_FIT_NUM_PRIOR_SAMPLES = 8
 MOMENT_FIT_SEED = 0
+# The sine (circular) correlation is zero for independent fibers, so it describes the decay with the
+# distance and the concentration the level; the studies up to 261018 fitted the cosine correlation.
+MOMENT_FIT_CORRELATION_TYPE = CorrelationType.SINE
 MOMENT_FIT_KAPPAS = (0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.6, 0.8)
 MOMENT_FIT_TAUS = (0.3, 0.45, 0.6, 0.8, 1.0, 1.4, 2.0, 3.0)
 
@@ -283,6 +286,7 @@ def reference_moment_fit_settings(
         num_prior_samples=MOMENT_FIT_NUM_PRIOR_SAMPLES,
         seed=MOMENT_FIT_SEED,
         smoothing_scale=smoothing_scale,
+        correlation_type=MOMENT_FIT_CORRELATION_TYPE,
     )
 
 

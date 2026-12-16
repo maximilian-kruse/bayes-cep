@@ -57,6 +57,9 @@ pyarrow = ">=23.0.0,<24"
 submitit = ">=1.5.4,<2"
 matplotlib = ">=3.11.2,<4"
 rustworkx = ">=0.16,<1"
+fast-simplification = ">=0.2.0,<0.3"
+trimesh = ">=5.2.5,<6"
+networkx = ">=3.7,<4"
 
 [tool.pixi.activation.env]
 # The concrete runs (`single_runs/`) and `studies/` live outside the installed package.

@@ -1,7 +1,7 @@
 """Prior parameter estimation run: the simulated-moment loss over a grid of kappa and tau.
 
 Scores every pair of the grid against the fiber field of one patient (raw, or smoothed at a given
-scale) with the statistics of `bayes_cep.statistics.prior_moment_fit`. The run keeps the whole loss
+scale) with the statistics of `bayes_cep.prior_calibration.moment_fit`. The run keeps the whole loss
 surface, not only its minimum, because the loss is flat along a valley of nearly constant
 $\\kappa\\tau$. The losses of the fields of several patients, which have the same grid in a study,
 are added afterwards (`pool_losses`).
@@ -24,18 +24,18 @@ from bayes_cep.mesh.interpolation import (
     NearestNeighborInterpolationStrategy,
 )
 from bayes_cep.mesh.topology import get_triangle_connectivity
-from bayes_cep.postprocessing.curve_plots import plot_binned_correlation_comparison
-from bayes_cep.postprocessing.summary_plots import plot_loss_maps
 from bayes_cep.preprocessing.angle_field import compute_angle_from_fiber_vectors
-from bayes_cep.run.config import RunConfig
-from bayes_cep.run.directories import METRICS_RECORD, PLOTS_DIR_NAME
-from bayes_cep.run.progress import StepReporter, describe_array
-from bayes_cep.run.template import Metrics, Run
-from bayes_cep.statistics.prior_moment_fit import (
+from bayes_cep.prior_calibration.moment_fit import (
     MomentFitResult,
     MomentFitSettings,
     fit_prior_parameters,
 )
+from bayes_cep.run.config import RunConfig
+from bayes_cep.run.directories import METRICS_RECORD, PLOTS_DIR_NAME
+from bayes_cep.run.progress import StepReporter, describe_array
+from bayes_cep.run.template import Metrics, Run
+from bayes_cep.visualization.curve_plots import plot_binned_correlation_comparison
+from bayes_cep.visualization.summary_plots import plot_loss_maps
 from single_runs.data import RawDataDirectory
 
 MOMENT_FIT_FILE_NAME = "moment_fit.npz"

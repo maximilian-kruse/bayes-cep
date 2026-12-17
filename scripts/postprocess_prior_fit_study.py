@@ -21,9 +21,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from bayes_cep.postprocessing.summary_plots import plot_loss_maps
+from bayes_cep.prior_calibration.moment_fit import MomentFitResult, pool_losses
 from bayes_cep.run.directories import StudyDirectory
-from bayes_cep.statistics.prior_moment_fit import MomentFitResult, pool_losses
+from bayes_cep.visualization.summary_plots import plot_loss_maps
 from single_runs.prior_fit import MOMENT_FIT_FILE_NAME
 
 PATIENT = "raw_dir"

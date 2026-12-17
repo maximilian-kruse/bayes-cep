@@ -29,7 +29,7 @@ import numpy as np
 from ls_bayesian.mcmc.storage import SampleStore, open_zarr_samples
 
 from bayes_cep.mcmc.builder import SAMPLE_STORE_NAME
-from bayes_cep.statistics.axial_diagnostics import (
+from bayes_cep.mcmc.diagnostics import (
     compute_axial_autocorrelation,
     compute_axial_effective_sample_size,
 )

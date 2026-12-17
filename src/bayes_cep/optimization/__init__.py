@@ -1,3 +1,4 @@
-"""MAP estimation: `OptimizationModel` adapters of a `LogPosterior` (Cameron-Martin or Euclidean
-geometry) and optimizer strategies, each pairing a model with the optimizer that matches it.
+"""MAP estimation: the `OptimizationModel` adapter of a `LogPosterior` in the Cameron-Martin
+geometry (`model`), the L-BFGS strategy pairing it with its optimizer (`strategies`) and the
+initial-guess strategies (`initial_guess`).
 """

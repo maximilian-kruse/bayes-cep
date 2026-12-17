@@ -31,11 +31,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from bayes_cep.postprocessing.curve_plots import plot_error_cdf, plot_optimization_histories
-from bayes_cep.postprocessing.summary_plots import plot_parameter_heatmap
 from bayes_cep.run.directories import CONFIG_RECORD, StudyDirectory
 from bayes_cep.statistics.axial_error_metrics import ERROR_THRESHOLDS_DEGREES
 from bayes_cep.statistics.axial_statistics import compute_axial_data_diff
+from bayes_cep.visualization.curve_plots import plot_error_cdf, plot_optimization_histories
+from bayes_cep.visualization.summary_plots import plot_parameter_heatmap
 from single_runs.data import PreprocessedData, RawDataDirectory
 from single_runs.map import MapResults, MapRunConfig
 

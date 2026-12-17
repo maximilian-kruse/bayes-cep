@@ -23,7 +23,7 @@ def compute_angle_from_fiber_vectors(
 ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
     r"""Compute the per-simplex fiber angle $\theta$ from 3D fiber vectors.
 
-    Inverse of the convention [`FiberTensor`][bayes_cep.posterior.fiber_tensor.FiberTensor] uses to
+    Inverse of the convention [`FiberTensor`][bayes_cep.model.fiber_tensor.FiberTensor] uses to
     reconstruct the fiber direction from an angle, $f = \cos(\theta) e_1 + \sin(\theta) e_2$:
     $\theta = \operatorname{atan2}(f \cdot e_2,\, f \cdot e_1)$.
 

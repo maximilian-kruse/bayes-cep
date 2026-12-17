@@ -21,6 +21,7 @@ from typing import ClassVar, override
 import numpy as np
 from ls_bayesian.common.logging import BaseLogger, LoggerSettings
 
+from bayes_cep.model.eikonal_map import EikonalParameterToSolutionMap
 from bayes_cep.optimization.initial_guess import (
     FileInitialGuess,
     PriorMeanInitialGuess,
@@ -31,8 +32,10 @@ from bayes_cep.optimization.strategies import (
     NewtonCGStrategy,
     ScipyLBFGSBStrategy,
 )
-from bayes_cep.posterior.eikonal_map import EikonalParameterToSolutionMap
-from bayes_cep.postprocessing.curve_plots import plot_histogram
+from bayes_cep.prior_calibration.cross_validation import (
+    HeldOutSplitSettings,
+    compute_gaussian_negative_log_predictive,
+)
 from bayes_cep.run.config import RunConfig
 from bayes_cep.run.directories import (
     METRICS_RECORD,
@@ -42,10 +45,7 @@ from bayes_cep.run.directories import (
 )
 from bayes_cep.run.progress import StepReporter, describe_array
 from bayes_cep.run.template import Metrics, Run
-from bayes_cep.statistics.cross_validation import (
-    HeldOutSplitSettings,
-    compute_gaussian_negative_log_predictive,
-)
+from bayes_cep.visualization.curve_plots import plot_histogram
 from single_runs.data import PreprocessedData, RawDataDirectory
 from single_runs.inference import InferenceProblemConfig, assemble_posterior
 from single_runs.map import OPTIMIZER_LOG_FILE_NAME

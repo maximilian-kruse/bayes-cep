@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import ClassVar, override
 
 import numpy as np
+from bayes_cep.statistics.vertex_selection import ColumnSelectedSampleStore, scatter_to_vertices
 from ls_bayesian.common.logging import BaseLogger, LoggerSettings
 from ls_bayesian.mcmc.algorithms.mmala import StatePreconditioner
 from ls_bayesian.mcmc.diagnostics import MINIMUM_NUM_SAMPLES_PER_CHAIN
@@ -43,21 +44,16 @@ from bayes_cep.mcmc.builder import (
     MhmcSettings,
     MmalaSettings,
 )
+from bayes_cep.mcmc.diagnostics import (
+    compute_axial_autocorrelation,
+    compute_axial_effective_sample_size,
+)
+from bayes_cep.model.eikonal_map import EikonalParameterToSolutionMap
 from bayes_cep.optimization.initial_guess import (
     ChainStateInitialGuess,
     FileInitialGuess,
     PriorMeanInitialGuess,
     PriorSampleInitialGuess,
-)
-from bayes_cep.posterior.eikonal_map import EikonalParameterToSolutionMap
-from bayes_cep.postprocessing.curve_plots import (
-    plot_autocorrelation,
-    plot_histogram,
-    plot_traces,
-)
-from bayes_cep.postprocessing.mesh_plots import (
-    render_axial_angle_field_pair,
-    render_vertex_field_on_simplices,
 )
 from bayes_cep.run.config import RunConfig
 from bayes_cep.run.directories import (
@@ -68,15 +64,19 @@ from bayes_cep.run.directories import (
 )
 from bayes_cep.run.progress import StepReporter, describe_array
 from bayes_cep.run.template import Metrics, Run
-from bayes_cep.statistics.axial_diagnostics import (
-    compute_axial_autocorrelation,
-    compute_axial_effective_sample_size,
-)
 from bayes_cep.statistics.axial_statistics import (
     compute_axial_mean_and_variance,
     compute_standard_deviation_degrees,
 )
-from bayes_cep.statistics.vertex_selection import ColumnSelectedSampleStore, scatter_to_vertices
+from bayes_cep.visualization.curve_plots import (
+    plot_autocorrelation,
+    plot_histogram,
+    plot_traces,
+)
+from bayes_cep.visualization.mesh_plots import (
+    render_axial_angle_field_pair,
+    render_vertex_field_on_simplices,
+)
 from single_runs.data import PreprocessedData, RawDataDirectory
 from single_runs.inference import InferenceProblemConfig, assemble_posterior
 

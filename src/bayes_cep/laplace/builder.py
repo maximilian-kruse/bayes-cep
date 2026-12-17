@@ -3,7 +3,7 @@ r"""Builds the low-rank Laplace approximation of the fiber-angle posterior.
 The posterior is approximated by $\mathcal{N}(m_\mathrm{MAP}, \Gamma)$ with the precision
 $\Gamma^{-1} = \Gamma_0^{-1} + H$, where $\Gamma_0$ is the prior covariance and $H$ the
 Gauss-Newton Hessian of the data misfit at the MAP estimate
-([`GaussNewtonMisfitHessian`][bayes_cep.laplace.hessian.GaussNewtonMisfitHessian]). The dominant
+(`LogPosterior.evaluate_gauss_newton_hessian_vector_product`). The dominant
 eigenpairs of $Hv = \lambda \Gamma_0^{-1} v$ give the low-rank form $\Gamma = \Gamma_0 - V D V^T$
 ([`LowRankGaussian`][ls_bayesian.lowrank.gaussian.LowRankGaussian]).
 
@@ -16,17 +16,11 @@ Classes:
 from dataclasses import dataclass
 
 import numpy as np
-from ls_bayesian.lowrank.eigensolvers import (
-    GeneralizedEigenpairs,
-    LanczosSolver,
-    RandomizedDoublePassSolver,
-    compute_generalized_eigenpairs,
-)
+from ls_bayesian.lowrank.eigensolvers import GeneralizedEigenpairs, GeneralizedEigensolver
 from ls_bayesian.lowrank.gaussian import LowRankGaussian
+from ls_bayesian.posterior.posterior import LogPosterior
 
-from bayes_cep.laplace.hessian import GaussNewtonMisfitHessian
 from bayes_cep.laplace.reference_covariance import PriorReferenceCovariance
-from bayes_cep.posterior.builder import PosteriorComponents
 
 
 # ==================================================================================================
@@ -37,19 +31,17 @@ class LaplaceSettings:
     There are no defaults: the reference values are in `single_runs.reference`.
 
     Attributes:
-        eigensolver (RandomizedDoublePassSolver | LanczosSolver): Solver of the generalized
-            eigenproblem of the misfit Hessian and the prior precision. The double-pass solver
-            symmetrizes its projected matrix and so tolerates the single precision of the forward
-            model; the Lanczos solver needs a symmetric operator up to its tolerance.
+        eigensolver (GeneralizedEigensolver): Solver of the generalized eigenproblem of the misfit
+            Hessian and the prior precision, e.g. `RandomizedDoublePassSolver`, which symmetrizes
+            its projected matrix and so tolerates the single precision of the forward model;
+            `LanczosSolver` needs a symmetric operator up to its tolerance.
         num_eigenvalues (int): Number of dominant eigenpairs to compute.
         minimum_eigenvalue (float): Eigenpairs with an eigenvalue at most this large are dropped.
-        sample_seed (int): Seed of the sample generator of the approximation.
     """
 
-    eigensolver: RandomizedDoublePassSolver | LanczosSolver
+    eigensolver: GeneralizedEigensolver
     num_eigenvalues: int
     minimum_eigenvalue: float
-    sample_seed: int
 
     def __post_init__(self) -> None:
         if self.num_eigenvalues < 1:
@@ -84,16 +76,16 @@ class LaplaceBuilder:
     """
 
     # ----------------------------------------------------------------------------------------------
-    def __init__(self, settings: LaplaceSettings, components: PosteriorComponents) -> None:
-        """Store the settings and the components of the posterior.
+    def __init__(self, settings: LaplaceSettings, log_posterior: LogPosterior) -> None:
+        """Store the settings and the posterior.
 
         Args:
             settings (LaplaceSettings): Eigensolver and rank.
-            components (PosteriorComponents): Likelihood, forward map and prior of the posterior,
-                e.g. from `PosteriorBuilder.build_components`.
+            log_posterior (LogPosterior): Posterior to approximate, e.g. from
+                `PosteriorBuilder.build`; its `prior` is the reference of the approximation.
         """
         self._settings = settings
-        self._components = components
+        self._log_posterior = log_posterior
 
     # ----------------------------------------------------------------------------------------------
     def build(
@@ -112,24 +104,28 @@ class LaplaceBuilder:
                 eigenvalue exceeds `minimum_eigenvalue` (the data informs no direction).
         """
         settings = self._settings
-        prior = self._components.prior
+        prior = self._log_posterior.prior
         if map_estimate.shape != prior.mean_vector.shape:
             raise ValueError(
                 f"The MAP estimate has shape {map_estimate.shape}, but the prior mean has shape "
                 f"{prior.mean_vector.shape}."
             )
-        hessian = GaussNewtonMisfitHessian(
-            self._components.forward_map, self._components.likelihood, map_estimate
-        )
-        eigenpairs = compute_generalized_eigenpairs(
-            hessian.apply,
+        map_estimate = np.asarray(map_estimate, dtype=np.float64)
+
+        def apply_misfit_hessian(
+            direction_vector: np.ndarray[tuple[int], np.dtype[np.float64]],
+        ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+            return self._log_posterior.evaluate_gauss_newton_hessian_vector_product(
+                map_estimate, np.asarray(direction_vector, dtype=np.float64)
+            )
+
+        eigenpairs = settings.eigensolver.solve(
+            apply_misfit_hessian,
             prior.apply_precision_operator,
             prior.apply_covariance_operator,
-            hessian.size,
+            map_estimate.size,
             settings.num_eigenvalues,
-            settings.eigensolver,
-            settings.minimum_eigenvalue,
-        )
+        ).retain_eigenvalues_above(settings.minimum_eigenvalue)
         if eigenpairs.eigenvalues.size == 0:
             raise ValueError(
                 f"No eigenvalue above minimum_eigenvalue = {settings.minimum_eigenvalue}: the "
@@ -139,6 +135,5 @@ class LaplaceBuilder:
             PriorReferenceCovariance(prior),
             eigenpairs,
             mean=map_estimate,
-            seed=settings.sample_seed,
         )
         return LaplaceApproximation(gaussian=gaussian, eigenpairs=eigenpairs)

@@ -24,6 +24,7 @@ from ls_bayesian.optimization.optimizer import OptimizationResult
 
 from bayes_cep.mesh.geodesic import assemble_edge_length_graph, compute_graph_distances
 from bayes_cep.mesh.topology import get_triangle_connectivity
+from bayes_cep.model.eikonal_map import EikonalParameterToSolutionMap
 from bayes_cep.optimization.initial_guess import (
     FileInitialGuess,
     PriorMeanInitialGuess,
@@ -34,17 +35,6 @@ from bayes_cep.optimization.strategies import (
     CustomLBFGSStrategy,
     NewtonCGStrategy,
     ScipyLBFGSBStrategy,
-)
-from bayes_cep.posterior.eikonal_map import EikonalParameterToSolutionMap
-from bayes_cep.postprocessing.curve_plots import (
-    plot_error_by_distance,
-    plot_error_cdf,
-    plot_optimization_history,
-)
-from bayes_cep.postprocessing.mesh_plots import (
-    render_axial_angle_field_pair,
-    render_cell_field,
-    render_vertex_field_on_simplices,
 )
 from bayes_cep.run.config import RunConfig
 from bayes_cep.run.directories import (
@@ -62,6 +52,16 @@ from bayes_cep.statistics.axial_error_metrics import (
     compute_skill_score,
 )
 from bayes_cep.statistics.axial_statistics import compute_axial_data_diff
+from bayes_cep.visualization.curve_plots import (
+    plot_error_by_distance,
+    plot_error_cdf,
+    plot_optimization_history,
+)
+from bayes_cep.visualization.mesh_plots import (
+    render_axial_angle_field_pair,
+    render_cell_field,
+    render_vertex_field_on_simplices,
+)
 from single_runs.data import PreprocessedData, RawDataDirectory
 from single_runs.inference import AssembledPosterior, InferenceProblemConfig, assemble_posterior
 

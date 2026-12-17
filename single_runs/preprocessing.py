@@ -19,25 +19,25 @@ from bayes_cep.mesh.interpolation import (
     LinearInterpolationStrategy,
     NearestNeighborInterpolationStrategy,
 )
-from bayes_cep.posterior.eikonal_map import EikonalParameterToSolutionMap, EikonalSolverSettings
-from bayes_cep.postprocessing.mesh_plots import render_axial_angle_field
+from bayes_cep.model.eikonal_map import EikonalParameterToSolutionMap, EikonalSolverSettings
 from bayes_cep.preprocessing.ground_truth import (
     RealDataGroundTruthStrategy,
     SmoothedFieldGroundTruthStrategy,
     SyntheticGroundTruthStrategy,
 )
-from bayes_cep.preprocessing.prior_mean import (
-    BestFitConstantPriorMeanStrategy,
-    ZeroPriorMeanStrategy,
-)
 from bayes_cep.preprocessing.synthetic_observations import (
     ObservationSamplingSettings,
     generate_synthetic_observations,
+)
+from bayes_cep.prior_calibration.prior_mean import (
+    BestFitConstantPriorMeanStrategy,
+    ZeroPriorMeanStrategy,
 )
 from bayes_cep.run.config import RunConfig
 from bayes_cep.run.directories import METRICS_RECORD, PLOTS_DIR_NAME, resolve_repository_path
 from bayes_cep.run.progress import StepReporter, describe_array
 from bayes_cep.run.template import Metrics, Run
+from bayes_cep.visualization.mesh_plots import render_axial_angle_field
 from single_runs.data import PreprocessedData, RawDataDirectory
 
 GROUND_TRUTH_PLOT_FILE_NAME = "ground_truth.pdf"

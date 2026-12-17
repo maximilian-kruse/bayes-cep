@@ -9,19 +9,15 @@ angle (halved) is the axial mean, already on the principal branch $(-\pi/2, \pi/
 magnitude measures concentration (`1`: all samples identical, `0`: uniformly spread).
 
 Note:
-    There are two functions for the axial mean on purpose; they are not interchangeable. Both
-    take the angle of the mean resultant, but `compute_axial_mean` needs the whole array in memory
-    and reduces over any axis (a single field, as in the prior mean and in
-    `shift_angles_to_minimize_axial_variance`), while `compute_axial_mean_and_variance` accumulates
-    the resultant block by block over the sample axis of a `SampleStore` (a Zarr chain on disk that
-    does not fit in memory) and also returns the variance. `compute_axial_sine_deviation` is not a
-    third version of the mean: it is the deviation from a mean that is given to it, shared by the
-    streamed diagnostics and the correlation length.
+    `compute_axial_mean_and_std` accumulates the resultant block by block over the sample axis of a
+    chain (a Zarr chain on disk that does not fit in memory) and also returns the standard
+    deviation.
+    `compute_axial_sine_deviation` is not another mean: it is the deviation from a mean that is
+    given to it, shared by the diagnostics and the correlation length.
 
 Functions:
-    compute_axial_mean: Axial mean of an in-memory array of angles.
-    compute_axial_mean_and_variance: Axial mean and variance of angle samples, read block by block.
-    compute_standard_deviation_degrees: Standard deviation in degrees from a variance in rad$^2$.
+    compute_axial_mean_and_std: Axial mean and standard deviation of angle samples, read block by
+        block.
     compute_axial_sine_deviation: Sine of the doubled deviation from an axial mean.
     shift_angles_to_minimize_axial_variance: Re-branch an angle field around its own axial mean.
     compute_axial_data_diff: Signed axial angle difference between two fields.
@@ -29,68 +25,48 @@ Functions:
 """
 
 import numpy as np
-from ls_bayesian.mcmc.storage import SampleStore, iterate_sample_blocks
-
-ROUNDING_TOLERANCE_OF_VARIANCE = 1e-9
+from ls_bayesian.mcmc.storage import SampleArray, iterate_sample_blocks
 
 
 # ==================================================================================================
-def compute_standard_deviation_degrees(
-    variance: np.ndarray[tuple[int], np.dtype[np.float64]],
-) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
-    r"""Convert a variance in rad$^2$ to the standard deviation in degrees.
-
-    The axial variance $-\tfrac{1}{2}\ln R$ of `compute_axial_mean_and_variance` is a variance in
-    rad$^2$ (for a narrow distribution it equals the variance of the angle), so its square root is
-    an angle in radians. Summaries are reported as this standard deviation in degrees.
-
-    Args:
-        variance (np.ndarray): Variances in rad$^2$, any shape; must be non-negative up to
-            rounding (`-1e-9`): the axial variance of a constant component is $-\tfrac{1}{2}\ln R$
-            with $R = 1 + \varepsilon$, and slightly negative. Such values count as zero.
-
-    Returns:
-        np.ndarray: Standard deviations in degrees, same shape.
-
-    Raises:
-        ValueError: If a variance is below the rounding tolerance.
-    """
-    if np.any(variance < -ROUNDING_TOLERANCE_OF_VARIANCE):
-        raise ValueError(f"variance must be non-negative, got minimum {np.min(variance)}.")
-    return np.degrees(np.sqrt(np.maximum(variance, 0.0)))
-
-
-# ==================================================================================================
-def compute_axial_mean_and_variance(
-    samples: SampleStore, burn_in: int = 0, block_size: int = 100
+def compute_axial_mean_and_std(
+    samples: SampleArray, burn_in: int = 0, block_size: int = 100
 ) -> tuple[
     np.ndarray[tuple[int], np.dtype[np.float64]], np.ndarray[tuple[int], np.dtype[np.float64]]
 ]:
-    r"""Compute the pointwise axial (mod-$\pi$) mean and variance of angle samples.
+    r"""Compute the pointwise axial (mod-$\pi$) mean and standard deviation of angle samples.
+
+    With $R$ the length of the mean resultant of the doubled angles, the circular standard
+    deviation of the doubled angle is $\sqrt{-2\ln R}$, so that of the angle itself is
+    $\tfrac{1}{2}\sqrt{-2\ln R}$. It is $0$ for $R = 1$ (all samples identical) and grows without
+    bound as $R \to 0$ (uniformly spread); for a narrow distribution it is the ordinary standard
+    deviation of the angle.
 
     Reads the samples block by block, so e.g. a Zarr store never has to fit in memory; an in-memory
     array works as well.
 
     Args:
-        samples (SampleStore): Angle samples in radians, shape `(num_samples, num_components)`,
-            e.g. a `numpy` or `zarr` array. Reduced over the first axis.
+        samples (SampleArray): Angle samples in radians, shape `(num_samples, num_components)`, a
+            `numpy` or `zarr` array. Reduced over the first axis.
         burn_in (int): Number of leading samples to discard. Defaults to `0`.
         block_size (int): Number of samples read at once. Defaults to `100`.
 
     Returns:
-        tuple[np.ndarray, np.ndarray]: Axial mean (in $(-\pi/2, \pi/2]$) and axial variance
-            $-\tfrac{1}{2}\ln R$, where $R$ is the length of the mean resultant of the doubled
-            angles, each of shape `(num_components,)`.
+        tuple[np.ndarray, np.ndarray]: Axial mean in $(-\pi/2, \pi/2]$ and axial standard
+            deviation in radians, each of shape `(num_components,)`.
     """
     resultant_sum = np.zeros(samples.shape[1], dtype=np.complex128)
     for block in iterate_sample_blocks(samples, burn_in, block_size):
         resultant_sum += np.exp(2j * block).sum(axis=0)
     mean_resultant = resultant_sum / (samples.shape[0] - burn_in)
-    return np.angle(mean_resultant) / 2, -0.5 * np.log(np.abs(mean_resultant))
+    # The length of a constant component can exceed one by rounding; it counts as one.
+    resultant_length = np.minimum(np.abs(mean_resultant), 1.0)
+    # $-2 \ln R = 2 |\ln R|$ for $R \le 1$; the absolute value avoids a negative zero.
+    return np.angle(mean_resultant) / 2, 0.5 * np.sqrt(2.0 * np.abs(np.log(resultant_length)))
 
 
 # --------------------------------------------------------------------------------------------------
-def compute_axial_mean(
+def _compute_axial_mean(
     angles: np.ndarray[tuple[int, ...], np.dtype[np.float64]],
     axis: int | None = None,
     keepdims: bool = False,
@@ -145,7 +121,7 @@ def shift_angles_to_minimize_axial_variance(
         np.ndarray: `angles`, same shape, each shifted by a multiple of $\pi$ onto the branch
             $(\mu - \pi/2, \mu + \pi/2]$ around its axial mean $\mu$.
     """
-    axial_mean = compute_axial_mean(angles, axis=axis, keepdims=True)
+    axial_mean = _compute_axial_mean(angles, axis=axis, keepdims=True)
     centered_angles = angles - axial_mean
     wrapped_angles = (centered_angles + np.pi / 2) % np.pi - np.pi / 2
     return wrapped_angles + axial_mean

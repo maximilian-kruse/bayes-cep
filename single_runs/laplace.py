@@ -26,11 +26,6 @@ import numpy as np
 from ls_bayesian.common.logging import BaseLogger
 
 from bayes_cep.laplace.builder import LaplaceBuilder, LaplaceSettings
-from bayes_cep.postprocessing.curve_plots import plot_eigenvalue_spectrum, plot_histogram
-from bayes_cep.postprocessing.mesh_plots import (
-    render_axial_angle_field_pair,
-    render_vertex_field_on_simplices,
-)
 from bayes_cep.run.config import RunConfig
 from bayes_cep.run.directories import (
     METRICS_RECORD,
@@ -43,6 +38,11 @@ from bayes_cep.run.template import Metrics, Run
 from bayes_cep.statistics.axial_statistics import (
     compute_axial_mean_and_variance,
     compute_standard_deviation_degrees,
+)
+from bayes_cep.visualization.curve_plots import plot_eigenvalue_spectrum, plot_histogram
+from bayes_cep.visualization.mesh_plots import (
+    render_axial_angle_field_pair,
+    render_vertex_field_on_simplices,
 )
 from single_runs.data import PreprocessedData, RawDataDirectory
 from single_runs.inference import InferenceProblemConfig, assemble_posterior_components

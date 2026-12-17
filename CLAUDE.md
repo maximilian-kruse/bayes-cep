@@ -9,6 +9,14 @@ local editable path deps: `ls_bayesian` (`../ls-bayesian`, Bayesian inverse-prob
 priors) and `eikonax` (`../eikonax`, differentiable eikonal solver). Check their source directly
 when debugging across the package boundary.
 
+**Status:** the library in `src/` was rebuilt against the current `ls_bayesian` and `eikonax`
+(branch `rewrite-core`): `mesh/`, `model/`, `optimization/`, `laplace/`, `mcmc/`, `statistics/`,
+`prior_calibration/`, `preprocessing/` and `visualization/`. `run/`, `cli/`, `single_runs/`,
+`studies/` and `scripts/` are not ported yet: parts of them import code that was removed
+(calibration, local preconditioner, Newton-CG and scipy strategies, `GaussNewtonMisfitHessian`,
+`multichain_diagnostics`, the variance-based axial statistics) and do not run. Do not extend them
+before their rewrite is decided.
+
 **Procedure (non-trivial tasks):** inspect code/conventions → short plan → smallest appropriate
 change → run checks → review diff.
 
@@ -40,36 +48,40 @@ fiber-orientation angle per mesh vertex.
 - `mesh/`: `io.py` (pyvista → dolfinx in matching vertex order, triangle-only validation),
   `topology.py` (the one place that reads triangles), `geodesic.py`, `interpolation.py` (vertex→
   simplex matrix; the strategy is always passed explicitly).
-- `posterior/`: `PriorParameters`, `FiberAnglePrior` (adapter of an `ls_bayesian` `SPDEPrior`),
+- `model/`: `PriorParameters`, `FiberAnglePrior` (adapter of an `ls_bayesian` `SPDEPrior`),
   `FiberTensor` (per-simplex conductivity from the angle), `EikonalParameterToSolutionMap`
   (eikonax forward, discrete adjoint and the forward triangular solve for Jacobian-vector products;
-  Hessian-vector products not implemented), `GaussianLogLikelihood`, `PosteriorBuilder` (stateless;
-  `build_components()` returns the parts uncomposed). The prior is `LogPosterior.prior`.
+  Hessian-vector products not implemented), `GaussianLogLikelihood`, `PosteriorBuilder` (stateless). The prior is
+  `LogPosterior.prior`.
   `_DerivativeCache` is a 3-entry LRU keyed on exactly equal parameter vectors (no tolerance: nearby
   MCMC proposals must not reuse another state's adjoint). `FiberTensor` and eikonax run in single
   precision, the posterior in double.
-- `laplace/`: `LaplaceBuilder(settings, components).build(map_estimate)` gives a low-rank Laplace
-  approximation (`ls_bayesian.lowrank`) from `GaussNewtonMisfitHessian` and
-  `PriorReferenceCovariance`. `calibration.py`: sample-informed preconditioner (DILI-style) from
-  pilot chains; PMALA only uses its covariance, `recenter` is for `PCN_PRECONDITIONED`.
-- `mcmc/`: `MCMCBuilder` for pCN, MALA and, with a Gaussian `approximation`,
-  `PCN_PRECONDITIONED` and `PMALA` (a prior mean goes into the potential). The posterior is far
-  from Gaussian: step widths of the preconditioned samplers must be small (0.05 in the reference),
+- `laplace/`: `LaplaceBuilder(settings, log_posterior).build(map_estimate)` gives a low-rank Laplace
+  approximation (`ls_bayesian.lowrank`) from the Gauss-Newton products of the `LogPosterior` and
+  `PriorReferenceCovariance`; the eigensolver is any `GeneralizedEigensolver`.
+- `mcmc/`: `diagnostics.py` (ESS and autocorrelation of the axial angle, on the sine deviation),
+  `MCMCBuilder` for pCN, MALA and HMC (`HmcSettings` add the leapfrog steps and jitter).
+  An optional Gaussian `approximation` (e.g. the Laplace approximation as `LowRankGaussianMeasure`)
+  is the proposal of pCN and the preconditioner (covariance, mass matrix) of MALA and HMC; the
+  `ls_bayesian` algorithms centre on the prior mean themselves. The posterior is far from
+  Gaussian: step widths of the preconditioned samplers must be small (0.05 in the old reference),
   the rank must reach the number of observations.
-- `optimization/`: `InitialGuessStrategy` (prior mean, prior draw, `.npy`; `ChainStateInitialGuess`
-  for MCMC, since the MAP and the chain mean are not in the typical set). `OptimizerStrategy.build(
-  log_posterior, logger)` returns an optimizer with its matching model as one pair, never mix them:
-  `CameronMartinPosteriorModel` for `CustomLBFGSStrategy` and `NewtonCGStrategy`,
-  `EuclideanPosteriorModel` for `ScipyLBFGSBStrategy`. The reference MAP has two `stages`
-  (`MapRunConfig.stages`, each starting at the estimate of the one before): L-BFGS (1000
-  iterations), then Newton-CG with Gauss-Newton products (at most 50). Newton-CG stalls at the
-  float32 noise of the cost (5e-4 to 3e-3), so it stops when the predicted decrease is below 1e-3.
-  The stage histories are joined; `map_stage_end_indices.npy` marks the boundaries and the metrics
-  hold `stage<k>_*` entries.
-- `preprocessing/` (ground-truth strategies, synthetic observations, prior-mean strategies),
-  `statistics/` (chains read block by block through `SampleStore`; angles are axial, mod $\pi$:
-  means via the doubled-angle resultant, diagnostics on `sin(2(theta - mean))`).
-- `postprocessing/`: plotting on arrays and paths, never configs, used only by the report step; no
+- `optimization/`: `InitialGuessStrategy` (prior mean, scaled prior draw, `.npy`;
+  `ChainStateInitialGuess` for MCMC, since the MAP and the chain mean are not in the typical set).
+  `CMLBFGSStrategy.build(log_posterior, logger)` returns `CameronMartinPosteriorModel` and
+  `CMLBFGSOptimizer` as one pair (L-BFGS in the prior's Cameron-Martin geometry, cautious updates,
+  Armijo or strong-Wolfe line search). The Euclidean model, scipy L-BFGS-B, Newton-CG and
+  multi-stage MAP are gone.
+- `prior_calibration/`: choice of the prior parameters $\kappa$, $\tau$: `moment_fit.py` (simulated
+  moments against an observed field), `selection.py` (Laplace evidence over a grid),
+  `cross_validation.py` (held-out score, no ground truth), `correlation_length.py` (from samples),
+  `prior_mean.py` (prior-mean strategies, chosen from the observations alone).
+- `preprocessing/` (ground-truth strategies, synthetic observations, offline axial smoothing,
+  `mesh_preprocessing.py`: tagged-mesh decimation, smoothing, tag and fiber transfer),
+  `statistics/` (axial, mod $\pi$: mean and standard deviation via the doubled-angle resultant,
+  streamed over a chain with `ls_bayesian.mcmc.storage.iterate_sample_blocks`; error metrics),
+  with the diagnostics of a chain on `sin(2(theta - mean))` in `mcmc/diagnostics.py`.
+- `visualization/`: plotting on arrays and paths, never configs, used only by the report step; no
   `pyplot` in the runs.
 - Settings in `src/` carry no defaults for scientific parameters; the reference values are in
   `single_runs/reference.py`.
@@ -101,7 +113,7 @@ constants and `reference_*_config` factories:
   `inference.py` (`InferenceProblemConfig`, embedded as `problem` in the MAP and MCMC configs).
 - `map.py` only optimizes, `mcmc.py` only samples; both read the preprocessed data and nothing else
   of the data side. `prior.py` samples the prior; `laplace.py` builds the Laplace approximation at a
-  stored MAP; `heldout.py` is the cross-validation MAP (`statistics/cross_validation.py`).
+  stored MAP; `heldout.py` is the cross-validation MAP (`prior_calibration/cross_validation.py`).
 - MCMC variants are subclasses with their own config class, so other run ids do not change:
   `mcmc_laplace.py` (Laplace proposal/preconditioner), `mcmc_calibrated.py` (+ pilot-chain
   calibration; `notebooks/mcmc_calibrated.ipynb`), `calibrate.py` + `mcmc_stored_calibration.py`
@@ -144,10 +156,10 @@ depend on the checkout location. A study of inference runs sweeps `problem.data_
 - Google docstrings, full type hints, `@override`, ruff (`E,W,F,I,UP,B,SIM,TID252`, line-length
   100, no relative imports); no `# noqa` without a documented reason.
 - Docstring math/shapes/dtypes; LaTeX via raw docstrings (`r"""..."""`); mkdocstrings full-path
-  links, e.g. `` [`FiberAnglePrior`][bayes_cep.posterior.prior.FiberAnglePrior] ``.
+  links, e.g. `` [`FiberAnglePrior`][bayes_cep.model.prior.FiberAnglePrior] ``.
 
 ## Numerical code
 Before changing an algorithm: understand the math, preserve semantics, check shapes, vertex-vs-
 simplex indexing, and conditioning; don't "fix" unusual math without knowing why it's there.
-`mesh/io.py`, `posterior/eikonal_map.py` and `posterior/prior.py` assume one fixed vertex ordering
+`mesh/io.py`, `model/eikonal_map.py` and `model/prior.py` assume one fixed vertex ordering
 across the pyvista→dolfinx conversion and the vertex→simplex interpolation matrix.

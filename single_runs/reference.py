@@ -50,24 +50,28 @@ from ls_bayesian.optimization.algorithms.newton_cg import NewtonCGSettings
 from bayes_cep.laplace.builder import LaplaceSettings
 from bayes_cep.mcmc.builder import MCMCAlgorithmName, MCMCSettings, ZarrStorageSettings
 from bayes_cep.mesh.interpolation import NearestNeighborInterpolationStrategy
+from bayes_cep.model.eikonal_map import EikonalSolverSettings
+from bayes_cep.model.prior import PriorParameters
 from bayes_cep.optimization.initial_guess import FileInitialGuess, PriorMeanInitialGuess
 from bayes_cep.optimization.strategies import CustomLBFGSStrategy, NewtonCGStrategy
-from bayes_cep.posterior.eikonal_map import EikonalSolverSettings
-from bayes_cep.posterior.prior import PriorParameters
 from bayes_cep.preprocessing.ground_truth import (
     RealDataGroundTruthStrategy,
     SmoothedFieldGroundTruthStrategy,
     SyntheticGroundTruthStrategy,
 )
-from bayes_cep.preprocessing.prior_mean import (
+from bayes_cep.preprocessing.synthetic_observations import ObservationSamplingSettings
+from bayes_cep.prior_calibration.correlation_length import CorrelationLengthSettings
+from bayes_cep.prior_calibration.cross_validation import HeldOutSplitSettings
+from bayes_cep.prior_calibration.moment_fit import (
+    CorrelationType,
+    DistanceMetric,
+    MomentFitSettings,
+)
+from bayes_cep.prior_calibration.prior_mean import (
     BestFitConstantPriorMeanStrategy,
     PriorMeanStrategy,
     ZeroPriorMeanStrategy,
 )
-from bayes_cep.preprocessing.synthetic_observations import ObservationSamplingSettings
-from bayes_cep.statistics.correlation_length import CorrelationLengthSettings
-from bayes_cep.statistics.cross_validation import HeldOutSplitSettings
-from bayes_cep.statistics.prior_moment_fit import CorrelationType, DistanceMetric, MomentFitSettings
 from single_runs.heldout import HeldOutMapRunConfig
 from single_runs.inference import InferenceProblemConfig
 from single_runs.laplace import LaplaceRunConfig

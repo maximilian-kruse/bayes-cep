@@ -2,7 +2,7 @@
 
 For every patient directory in `--patient-data` (`patient_01`, ... with `mesh.vtu`, `basis_vecs.npy`
 and `fiber_field.npy`), scores the grid `MOMENT_FIT_KAPPAS` x `MOMENT_FIT_TAUS` of
-`single_runs.reference` (see `bayes_cep.statistics.prior_moment_fit`) and writes
+`single_runs.reference` (see `bayes_cep.prior_calibration.moment_fit`) and writes
 `<out-dir>/<patient>.npz` (a `MomentFitResult`).
 
 With `--smoothing-scale 0` the raw fiber field is fitted. With a positive scale, the smoothed field
@@ -26,7 +26,7 @@ from bayes_cep.mesh.interpolation import NearestNeighborInterpolationStrategy
 from bayes_cep.mesh.io import load_pyvista_mesh
 from bayes_cep.mesh.topology import get_triangle_connectivity
 from bayes_cep.preprocessing.angle_field import compute_angle_from_fiber_vectors
-from bayes_cep.statistics.prior_moment_fit import DistanceMetric, fit_prior_parameters
+from bayes_cep.prior_calibration.moment_fit import DistanceMetric, fit_prior_parameters
 from single_runs.reference import MOMENT_FIT_KAPPAS, MOMENT_FIT_TAUS, reference_moment_fit_settings
 
 

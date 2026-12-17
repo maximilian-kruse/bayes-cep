@@ -43,14 +43,17 @@ platforms = ["linux-64", { name = "linux-64-cuda", platform = "linux-64", cuda =
 # --- Base dependencies ----------------------------------------------------------------------------
 
 [tool.pixi.dependencies]
-beartype = ">=0.22.9,<0.23"
+beartype = ">=0.23"
 numpy = ">=2.5.3,<3"
 scipy = ">=1.18.1,<2"
 fenics-dolfinx = ">=0.11.0,<0.12"
 scifem = ">=0.22.1,<0.23"
-jax = ">=0.7.2,<0.8"
+jax = ">=0.12"
+equinox = ">=0.13"
+jaxtyping = ">=0.3"
 pyvista = ">=0.48.4,<0.49"
 zarr = ">=3.4.0,<4"
+arviz-stats = ">=1.3.3,<2"
 pandas = ">=3.0.6,<4"
 pyarrow = ">=23.0.0,<24"
 submitit = ">=1.5.4,<2"
@@ -148,7 +151,7 @@ nbformat = ">=5.11.1,<6"
 platforms = ["linux-64-cuda"]
 
 [tool.pixi.feature.gpu.dependencies]
-jaxlib = { version = ">=0.7.2,<0.8", build = "*cuda12*" }
+jaxlib = { version = ">=0.12", build = "*cuda12*" }
 
 # --- Environments -----------------------------------------------------------------------------
 

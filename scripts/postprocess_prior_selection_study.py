@@ -16,7 +16,7 @@ With `--laplace-study-dir`, into `<laplace study>/summary/` (the choice without 
 - `prior_selection_evidence.csv`: the log evidence relative to the best pair of each data set,
   averaged over the data sets of a group, per (kappa, tau). The log evidence is
   `-loss_final(MAP) + 1/2 log_determinant_ratio(Laplace)` (see
-  `bayes_cep.statistics.prior_selection.compute_laplace_log_evidence`).
+  `bayes_cep.prior_calibration.selection.compute_laplace_log_evidence`).
 - `prior_selection_evidence_validation.csv`: for every data set the pair of highest evidence, the
   pair of highest skill, the skill lost by following the evidence (regret) and the rank correlation
   of evidence and skill over the grid.
@@ -47,9 +47,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from bayes_cep.postprocessing.summary_plots import plot_parameter_heatmap
+from bayes_cep.prior_calibration.selection import compute_laplace_log_evidence, validate_selection
 from bayes_cep.run.directories import CONFIG_RECORD, StudyDirectory
-from bayes_cep.statistics.prior_selection import compute_laplace_log_evidence, validate_selection
+from bayes_cep.visualization.summary_plots import plot_parameter_heatmap
 
 KAPPA = "problem.prior.kappa"
 TAU = "problem.prior.tau"

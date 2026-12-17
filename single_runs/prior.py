@@ -20,14 +20,10 @@ from ls_bayesian.common.logging import BaseLogger
 
 from bayes_cep.mesh.io import create_dolfinx_mesh
 from bayes_cep.mesh.topology import get_triangle_connectivity
-from bayes_cep.posterior.prior import PriorParameters, build_fiber_angle_prior
-from bayes_cep.postprocessing.curve_plots import (
-    plot_correlation_curve,
-    plot_correlation_histogram,
-)
-from bayes_cep.postprocessing.mesh_plots import (
-    render_axial_angle_field,
-    render_vertex_field_on_simplices,
+from bayes_cep.model.prior import PriorParameters, build_fiber_angle_prior
+from bayes_cep.prior_calibration.correlation_length import (
+    CorrelationLengthSettings,
+    estimate_correlation_length,
 )
 from bayes_cep.run.config import RunConfig
 from bayes_cep.run.directories import METRICS_RECORD, PLOTS_DIR_NAME
@@ -38,9 +34,13 @@ from bayes_cep.statistics.axial_statistics import (
     compute_standard_deviation_degrees,
     shift_angles_to_minimize_axial_variance,
 )
-from bayes_cep.statistics.correlation_length import (
-    CorrelationLengthSettings,
-    estimate_correlation_length,
+from bayes_cep.visualization.curve_plots import (
+    plot_correlation_curve,
+    plot_correlation_histogram,
+)
+from bayes_cep.visualization.mesh_plots import (
+    render_axial_angle_field,
+    render_vertex_field_on_simplices,
 )
 from single_runs.data import RawDataDirectory
 

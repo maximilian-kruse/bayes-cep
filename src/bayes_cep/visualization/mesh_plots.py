@@ -1,172 +1,180 @@
-"""Scalar fields on a triangular surface mesh, rendered off-screen into image files.
+"""Fields on a triangular surface mesh, shown in an interactive window or written to an image file.
 
-The format follows the suffix of the output path: `.pdf`, `.svg`, `.eps` and `.ps` are written as
-vector graphics (`VECTOR_SUFFIXES`, for publications), any other suffix (`.png`) as a raster image.
+Panels (`FieldPanel`) are shown side by side by `plot_fields`. Without a path the panels open in an
+interactive window (a widget in a notebook); with a path they are rendered off-screen and written
+to a file, whose format follows the suffix: `.pdf`, `.svg`, `.eps` and `.ps` are written as vector
+graphics (`VECTOR_SUFFIXES`, for publications), any other suffix (`.png`) as a raster image.
+
+Classes:
+    FieldPanel: One field on one mesh, with its title and color settings.
 
 Functions:
-    render_cell_field: Render a field with one value per simplex.
-    render_vertex_field_on_simplices: Render a per-vertex field with one value per simplex.
-    render_axial_angle_field: Render a per-vertex fiber-angle field.
-    render_axial_angle_field_pair: Render two per-vertex fiber-angle fields side by side.
+    build_axial_angle_panel: Panel of a per-vertex axial angle field with a cyclic color map.
+    plot_fields: Show or save several panels side by side.
 """
 
+from dataclasses import dataclass
 from pathlib import Path
 
+import matplotlib
 import numpy as np
 import pyvista as pv
 
-from bayes_cep.mesh.interpolation import NearestNeighborInterpolationStrategy
-from bayes_cep.mesh.topology import get_triangle_connectivity
 from bayes_cep.statistics.axial_statistics import wrap_axial_angles
 
 WINDOW_SIZE = (1000, 800)
+MAX_LINKED_SIZE_RATIO = 4.0  # larger size differences: panels get their own camera
+INTERACTIVE_WINDOW_SCALE = 0.65  # of `WINDOW_SIZE`, per panel; files keep the full size
 VECTOR_SUFFIXES = (".pdf", ".svg", ".eps", ".ps")
 TITLE_FONT_SIZE = 10
 ANGLE_NAME = "angle [rad]"
+ANGLE_RANGE = (-np.pi / 2, np.pi / 2)
 
 
 # ==================================================================================================
-def render_cell_field(
-    mesh: pv.UnstructuredGrid,
-    simplex_values: np.ndarray[tuple[int], np.dtype[np.float64]],
-    path: Path,
-    title: str,
-    name: str,
-    cmap: str,
-    clim: tuple[float, float] | None = None,
-) -> None:
-    """Render a field with one value per simplex of `mesh` into an image file.
+@dataclass(frozen=True)
+class FieldPanel:
+    """One field on one mesh.
 
-    Args:
-        mesh (pv.UnstructuredGrid): Triangular surface mesh; not modified.
-        simplex_values (np.ndarray): Values, shape `(num_simplices,)`.
-        path (Path): Output file; see the module docstring for the formats.
-        title (str): Text in the corner of the image.
+    Attributes:
+        mesh (pv.DataSet): Surface mesh; not modified.
+        values (np.ndarray): The field, one value per vertex or one per cell, shape
+            `(num_vertices,)` or `(num_cells,)`.
+        title (str): Text in the corner of the panel.
         name (str): Name of the field, shown at the color bar.
         cmap (str): Matplotlib color map name.
         clim (tuple[float, float] | None): Color range. Defaults to the range of the values.
+        num_colors (int | None): Quantize the color map to this many bands, so that contours of
+            the field show as band edges. Defaults to a continuous color map.
+        cyclic (bool): The field is periodic over `clim` (an angle). The colors are then computed
+            at the vertices and interpolated as colors; interpolating the values would sweep
+            through the whole color map across every cell where the field wraps around.
     """
-    plot_mesh = mesh.copy()
-    plot_mesh.cell_data[name] = simplex_values
-    plot_mesh.set_active_scalars(name)
-    _render(plot_mesh, path, title, cmap, clim)
+
+    mesh: pv.DataSet
+    values: np.ndarray[tuple[int], np.dtype[np.float64]]
+    title: str
+    name: str = "value"
+    cmap: str = "viridis"
+    clim: tuple[float, float] | None = None
+    num_colors: int | None = None
+    cyclic: bool = False
+
+    def __post_init__(self) -> None:
+        """Validate that the values fit the mesh."""
+        if self.num_colors is not None and self.num_colors < 2:
+            raise ValueError(f"Got num_colors = {self.num_colors}, needs at least 2.")
+        if self.cyclic and self.clim is None:
+            raise ValueError("A cyclic field needs its period as `clim`.")
+        if self.values.shape not in ((self.mesh.n_points,), (self.mesh.n_cells,)):
+            raise ValueError(
+                f"Got {self.values.shape} values for a mesh with {self.mesh.n_points} vertices "
+                f"and {self.mesh.n_cells} cells."
+            )
 
 
 # ==================================================================================================
-def render_vertex_field_on_simplices(
-    mesh: pv.UnstructuredGrid,
-    vertex_values: np.ndarray[tuple[int], np.dtype[np.float64]],
-    path: Path,
-    title: str,
-    name: str,
-    cmap: str,
-    clim: tuple[float, float] | None = None,
-) -> None:
-    """Render a field with one value per vertex of `mesh` as one value per simplex into a file.
-
-    Each simplex shows the value of the vertex nearest to its centroid, so that the plot has the
-    resolution of the piecewise-constant fields the forward model works with.
-
-    Args:
-        mesh (pv.UnstructuredGrid): Triangular surface mesh; not modified.
-        vertex_values (np.ndarray): Values, shape `(num_vertices,)`.
-        path (Path): Output file; see the module docstring for the formats.
-        title (str): Text in the corner of the image.
-        name (str): Name of the field, shown at the color bar.
-        cmap (str): Matplotlib color map name.
-        clim (tuple[float, float] | None): Color range. Defaults to the range of the values.
-    """
-    to_simplices = NearestNeighborInterpolationStrategy().assemble_matrix(
-        mesh.points, get_triangle_connectivity(mesh)
-    )
-    render_cell_field(mesh, to_simplices @ vertex_values, path, title, name, cmap, clim)
-
-
-# --------------------------------------------------------------------------------------------------
-def render_axial_angle_field(
-    mesh: pv.UnstructuredGrid,
+def build_axial_angle_panel(
+    mesh: pv.DataSet,
     vertex_angles: np.ndarray[tuple[int], np.dtype[np.float64]],
-    path: Path,
     title: str,
-) -> None:
-    r"""Render a per-vertex fiber-angle field, wrapped onto $(-\pi/2, \pi/2]$, into an image file.
+) -> FieldPanel:
+    r"""Build the panel of a per-vertex axial angle field.
+
+    The angles are wrapped onto $(-\pi/2, \pi/2]$ and shown with the cyclic color map of that
+    range, so that the same color is the same orientation in every panel.
 
     Args:
-        mesh (pv.UnstructuredGrid): Triangular surface mesh; not modified.
+        mesh (pv.DataSet): Surface mesh.
         vertex_angles (np.ndarray): Angles in radians, shape `(num_vertices,)`.
-        path (Path): Output file; see the module docstring for the formats.
-        title (str): Text in the corner of the image.
+        title (str): Text in the corner of the panel.
+
+    Returns:
+        FieldPanel: The panel.
     """
-    render_vertex_field_on_simplices(
+    return FieldPanel(
         mesh,
         wrap_axial_angles(vertex_angles),
-        path,
         title,
         ANGLE_NAME,
-        "hsv",
-        (-np.pi / 2, np.pi / 2),
+        cmap="hsv",
+        clim=ANGLE_RANGE,
+        cyclic=True,
     )
-
-
-# --------------------------------------------------------------------------------------------------
-def render_axial_angle_field_pair(
-    mesh: pv.UnstructuredGrid,
-    left_vertex_angles: np.ndarray[tuple[int], np.dtype[np.float64]],
-    right_vertex_angles: np.ndarray[tuple[int], np.dtype[np.float64]],
-    path: Path,
-    left_title: str,
-    right_title: str,
-) -> None:
-    r"""Render two per-vertex fiber-angle fields side by side, e.g. the truth and an estimate.
-
-    Both fields are wrapped onto $(-\pi/2, \pi/2]$ and share the cyclic color map and range, so
-    that the same color means the same orientation in both.
-
-    Args:
-        mesh (pv.UnstructuredGrid): Triangular surface mesh; not modified.
-        left_vertex_angles (np.ndarray): Angles in radians, shape `(num_vertices,)`.
-        right_vertex_angles (np.ndarray): Angles in radians, shape `(num_vertices,)`.
-        path (Path): Output file; see the module docstring for the formats.
-        left_title (str): Text in the corner of the left panel.
-        right_title (str): Text in the corner of the right panel.
-    """
-    to_simplices = NearestNeighborInterpolationStrategy().assemble_matrix(
-        mesh.points, get_triangle_connectivity(mesh)
-    )
-    plotter = pv.Plotter(
-        off_screen=True, shape=(1, 2), window_size=[2 * WINDOW_SIZE[0], WINDOW_SIZE[1]]
-    )
-    panels = ((left_vertex_angles, left_title), (right_vertex_angles, right_title))
-    for column, (vertex_angles, title) in enumerate(panels):
-        plot_mesh = mesh.copy()
-        plot_mesh.cell_data[ANGLE_NAME] = to_simplices @ wrap_axial_angles(vertex_angles)
-        plot_mesh.set_active_scalars(ANGLE_NAME)
-        plotter.subplot(0, column)
-        plotter.add_mesh(plot_mesh, cmap="hsv", clim=(-np.pi / 2, np.pi / 2))
-        plotter.add_text(title, font_size=TITLE_FONT_SIZE)
-    _save_plotter(plotter, path)
 
 
 # ==================================================================================================
-def _render(
-    mesh: pv.UnstructuredGrid,
-    path: Path,
-    title: str,
-    cmap: str,
-    clim: tuple[float, float] | None,
-) -> None:
-    """Render the active scalars of `mesh` off-screen into a vector or raster image, by the
-    suffix of `path`."""
-    plotter = pv.Plotter(off_screen=True, window_size=list(WINDOW_SIZE))
-    plotter.add_mesh(mesh, cmap=cmap, clim=clim)
-    plotter.add_text(title, font_size=TITLE_FONT_SIZE)
-    _save_plotter(plotter, path)
+def _have_similar_extents(meshes: list[pv.DataSet]) -> bool:
+    """Whether the meshes are of similar size, so that one camera shows all of them.
+
+    Meshes in different units (a mesh and its rescaled copy) would be far too small or large in
+    the camera of another one; their panels keep a camera of their own.
+
+    Args:
+        meshes (list[pv.DataSet]): The meshes of the panels.
+
+    Returns:
+        bool: `True` if the bounding box diagonals differ by at most `MAX_LINKED_SIZE_RATIO`.
+    """
+    diagonals = [mesh.length for mesh in meshes]
+    return max(diagonals) <= MAX_LINKED_SIZE_RATIO * min(diagonals)
 
 
-# --------------------------------------------------------------------------------------------------
-def _save_plotter(plotter: pv.Plotter, path: Path) -> None:
-    """Write the scene of `plotter` into a vector or raster image, by the suffix of `path`, and
-    close it."""
+# ==================================================================================================
+def plot_fields(panels: list[FieldPanel], path: Path | None = None) -> None:
+    """Plot the panels side by side, with one camera if their meshes are of similar size.
+
+    Args:
+        panels (list[FieldPanel]): The panels, left to right; at least one.
+        path (Path | None): Output file; see the module docstring for the formats. Without a path
+            the panels are shown in an interactive window (rotate, zoom and pan with the mouse),
+            in a notebook after `pv.set_jupyter_backend("trame")` as an interactive widget, at
+            `INTERACTIVE_WINDOW_SCALE` of the size of the images.
+
+    Raises:
+        ValueError: If there are no panels.
+    """
+    if not panels:
+        raise ValueError("At least one panel is needed.")
+    scale = 1.0 if path is not None else INTERACTIVE_WINDOW_SCALE
+    plotter = pv.Plotter(
+        off_screen=path is not None,
+        shape=(1, len(panels)),
+        window_size=[int(scale * len(panels) * WINDOW_SIZE[0]), int(scale * WINDOW_SIZE[1])],
+        border=False,
+    )
+    for column, panel in enumerate(panels):
+        mesh = panel.mesh.copy()
+        if panel.values.shape[0] == mesh.n_points:
+            mesh.point_data[panel.name] = panel.values
+        else:
+            mesh.cell_data[panel.name] = panel.values
+        plotter.subplot(0, column)
+        if panel.cyclic:
+            # The color map is periodic, so equal colors at the two ends of the range blend
+            # seamlessly; only the colors, not the values, are interpolated over a cell.
+            low, high = panel.clim
+            colors = matplotlib.colormaps[panel.cmap](((panel.values - low) / (high - low)) % 1.0)
+            plotter.add_mesh(mesh, scalars=colors[:, :3], rgb=True)
+        else:
+            plotter.add_mesh(
+                mesh,
+                scalars=panel.name,
+                cmap=panel.cmap,
+                clim=panel.clim,
+                n_colors=panel.num_colors if panel.num_colors is not None else 256,
+                scalar_bar_args={"title": panel.name},
+            )
+        plotter.add_text(panel.title, font_size=TITLE_FONT_SIZE)
+    if _have_similar_extents([panel.mesh for panel in panels]):
+        plotter.link_views()
+    else:
+        for column in range(len(panels)):
+            plotter.subplot(0, column)
+            plotter.reset_camera()
+    if path is None:
+        plotter.show()
+        return
     if path.suffix.lower() in VECTOR_SUFFIXES:
         plotter.save_graphic(path)
     else:

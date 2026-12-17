@@ -77,7 +77,9 @@ fiber-orientation angle per mesh vertex.
   `cross_validation.py` (held-out score, no ground truth), `correlation_length.py` (from samples),
   `prior_mean.py` (prior-mean strategies, chosen from the observations alone).
 - `preprocessing/` (ground-truth strategies, synthetic observations, offline axial smoothing,
-  `mesh_preprocessing.py`: tagged-mesh decimation, smoothing, tag and fiber transfer),
+  `mesh_downsampling.py`: decimation, smoothing, tag transfer by majority vote, fiber transfer by
+  the structure tensor;
+  `tag_repair.py`: defects of the tags of a tagged mesh),
   `statistics/` (axial, mod $\pi$: mean and standard deviation via the doubled-angle resultant,
   streamed over a chain with `ls_bayesian.mcmc.storage.iterate_sample_blocks`; error metrics),
   with the diagnostics of a chain on `sin(2(theta - mean))` in `mcmc/diagnostics.py`.

@@ -12,7 +12,7 @@ import pyvista as pv
 
 # ==================================================================================================
 def get_triangle_connectivity(
-    pv_mesh: pv.UnstructuredGrid,
+    pv_mesh: pv.UnstructuredGrid | pv.PolyData,
 ) -> np.ndarray[tuple[int, int], np.dtype[np.integer]]:
     """Vertex indices of the triangles of a triangular surface mesh.
 
@@ -20,11 +20,13 @@ def get_triangle_connectivity(
     [`load_pyvista_mesh`][bayes_cep.mesh.io.load_pyvista_mesh].
 
     Args:
-        pv_mesh (pv.UnstructuredGrid): Triangular surface mesh.
+        pv_mesh (pv.UnstructuredGrid | pv.PolyData): Triangular surface mesh.
 
     Returns:
         np.ndarray: Connectivity, shape `(num_simplices, 3)`.
     """
+    if isinstance(pv_mesh, pv.PolyData):
+        return pv_mesh.regular_faces
     return pv_mesh.cells.reshape(-1, 4)[:, 1:]
 
 

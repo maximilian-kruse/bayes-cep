@@ -1,6 +1,7 @@
 r"""Fiber-vector-to-angle conversion and the per-vertex angle field it induces.
 
 Functions:
+    project_fibers_onto_tangent_planes: Fiber vectors made tangent to the surface and unit length.
     compute_angle_from_fiber_vectors: Per-simplex fiber angle from 3D fiber vectors.
     interpolate_simplex_field_to_vertices: Area-weighted axial simplex-to-vertex angle
         interpolation.
@@ -13,6 +14,46 @@ import scipy.sparse as sp
 
 from bayes_cep.mesh.topology import get_triangle_connectivity
 from bayes_cep.statistics.axial_statistics import shift_angles_to_minimize_axial_variance
+
+# Relative length of the tangent part below which a fiber counts as normal to its simplex.
+NORMAL_FIBER_TOLERANCE = 1e-6
+
+
+# ==================================================================================================
+def project_fibers_onto_tangent_planes(
+    mesh: pv.UnstructuredGrid | pv.PolyData,
+    fiber_vectors: np.ndarray[tuple[int, int], np.dtype[np.float64]],
+) -> np.ndarray[tuple[int, int], np.dtype[np.float64]]:
+    """Make the fibers tangent to the surface: remove the normal component, normalize.
+
+    Args:
+        mesh (pv.UnstructuredGrid | pv.PolyData): Triangular surface mesh.
+        fiber_vectors (np.ndarray): One 3D vector per simplex, shape `(num_simplices, 3)`.
+
+    Returns:
+        np.ndarray: Unit tangent vectors, shape `(num_simplices, 3)`; a fiber that is tangent
+            already only changes by rounding.
+
+    Raises:
+        ValueError: If the shape is wrong, or a fiber is (nearly) normal to its simplex, so that no
+            tangent direction is left.
+    """
+    connectivity = get_triangle_connectivity(mesh)
+    if fiber_vectors.shape != (connectivity.shape[0], 3):
+        raise ValueError(
+            f"Got fibers of shape {fiber_vectors.shape} for {connectivity.shape[0]} simplices."
+        )
+    corners = mesh.points[connectivity]
+    normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    normals /= np.linalg.norm(normals, axis=1, keepdims=True)
+    tangent_fibers = (
+        fiber_vectors - np.einsum("ij,ij->i", fiber_vectors, normals)[:, None] * normals
+    )
+    lengths = np.linalg.norm(tangent_fibers, axis=1)
+    nearly_normal = lengths < NORMAL_FIBER_TOLERANCE * np.linalg.norm(fiber_vectors, axis=1)
+    if np.any(nearly_normal):
+        raise ValueError(f"{int(nearly_normal.sum())} fibers are normal to their simplex.")
+    return tangent_fibers / lengths[:, None]
 
 
 # ==================================================================================================

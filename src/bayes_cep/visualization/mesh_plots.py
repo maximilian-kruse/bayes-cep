@@ -27,6 +27,7 @@ MAX_LINKED_SIZE_RATIO = 4.0  # larger size differences: panels get their own cam
 INTERACTIVE_WINDOW_SCALE = 0.65  # of `WINDOW_SIZE`, per panel; files keep the full size
 VECTOR_SUFFIXES = (".pdf", ".svg", ".eps", ".ps")
 TITLE_FONT_SIZE = 10
+MARKER_POINT_SIZE = 18
 ANGLE_NAME = "angle [rad]"
 ANGLE_RANGE = (-np.pi / 2, np.pi / 2)
 
@@ -46,6 +47,8 @@ class FieldPanel:
         clim (tuple[float, float] | None): Color range. Defaults to the range of the values.
         num_colors (int | None): Quantize the color map to this many bands, so that contours of
             the field show as band edges. Defaults to a continuous color map.
+        marker_points (np.ndarray | None): Points to mark in the panel, e.g. an initial site, shape
+            `(num_points, 3)`; drawn as red spheres of `MARKER_POINT_SIZE` pixels.
         cyclic (bool): The field is periodic over `clim` (an angle). The colors are then computed
             at the vertices and interpolated as colors; interpolating the values would sweep
             through the whole color map across every cell where the field wraps around.
@@ -58,12 +61,19 @@ class FieldPanel:
     cmap: str = "viridis"
     clim: tuple[float, float] | None = None
     num_colors: int | None = None
+    marker_points: np.ndarray[tuple[int, int], np.dtype[np.float64]] | None = None
     cyclic: bool = False
 
     def __post_init__(self) -> None:
         """Validate that the values fit the mesh."""
         if self.num_colors is not None and self.num_colors < 2:
             raise ValueError(f"Got num_colors = {self.num_colors}, needs at least 2.")
+        if self.marker_points is not None and (
+            self.marker_points.ndim != 2 or self.marker_points.shape[1] != 3
+        ):
+            raise ValueError(
+                f"Got marker points of shape {self.marker_points.shape}, needs (n, 3)."
+            )
         if self.cyclic and self.clim is None:
             raise ValueError("A cyclic field needs its period as `clim`.")
         if self.values.shape not in ((self.mesh.n_points,), (self.mesh.n_cells,)):
@@ -164,6 +174,13 @@ def plot_fields(panels: list[FieldPanel], path: Path | None = None) -> None:
                 clim=panel.clim,
                 n_colors=panel.num_colors if panel.num_colors is not None else 256,
                 scalar_bar_args={"title": panel.name},
+            )
+        if panel.marker_points is not None:
+            plotter.add_points(
+                panel.marker_points,
+                color="red",
+                point_size=MARKER_POINT_SIZE,
+                render_points_as_spheres=True,
             )
         plotter.add_text(panel.title, font_size=TITLE_FONT_SIZE)
     if _have_similar_extents([panel.mesh for panel in panels]):

@@ -14,6 +14,7 @@ Functions:
 import numpy as np
 import pyvista as pv
 import trimesh
+from scipy.spatial import cKDTree
 
 TAG_ARRAY_NAME = "anatomical_tags"
 UNTAGGED_VALUE = 0
@@ -109,8 +110,11 @@ def remove_tag_defects(mesh: pv.PolyData, body_tag: int = UNTAGGED_VALUE) -> pv.
 def _keep_largest_component_per_tag(mesh: pv.PolyData, tags: np.ndarray) -> np.ndarray:
     """Untag every cell outside the largest edge-connected component of its tag.
 
-    The holes the reassignment left in the main body are closed by `trimesh`'s hole filling, so its
-    boundary loop stays simple. The filled triangles are mapped back onto the cells of `mesh`.
+    The holes the reassignment left in the main body are closed by `trimesh`'s hole filling (it
+    closes holes of three and four edges), so its boundary loop stays simple. The cells of the main
+    body are known by their index; a filled triangle is mapped to the cell of `mesh` with the same
+    vertices, or, if there is none (a quad hole is closed by a new diagonal), to the cell with the
+    nearest centroid. No point location is used: it is not exact on the plane of a cell.
 
     Args:
         mesh (pv.PolyData): Triangular surface mesh.
@@ -120,14 +124,33 @@ def _keep_largest_component_per_tag(mesh: pv.PolyData, tags: np.ndarray) -> np.n
         np.ndarray: New tags, shape `(num_cells,)`; the input is not modified.
     """
     faces = mesh.regular_faces
+    cell_of_vertex_triple = {
+        tuple(sorted(triangle)): cell_index for cell_index, triangle in enumerate(faces.tolist())
+    }
+    nearest_centroid_tree = cKDTree(mesh.cell_centers().points)
     new_tags = np.full_like(tags, UNTAGGED_VALUE)
     for tag_value in np.unique(tags[tags != UNTAGGED_VALUE]):
-        tag_mesh = trimesh.Trimesh(vertices=mesh.points, faces=faces[tags == tag_value])
-        components = tag_mesh.split(only_watertight=False)
-        main_body = components[np.argmax([component.faces.shape[0] for component in components])]
+        tag_cells = np.flatnonzero(tags == tag_value)
+        # `process=False` keeps the faces in the order of `tag_cells`.
+        tag_mesh = trimesh.Trimesh(vertices=mesh.points, faces=faces[tag_cells], process=False)
+        components = trimesh.graph.connected_components(
+            tag_mesh.face_adjacency, nodes=np.arange(tag_cells.shape[0])
+        )
+        main_body_faces = max(components, key=len)
+        new_tags[tag_cells[main_body_faces]] = tag_value
+
+        main_body = trimesh.Trimesh(
+            vertices=mesh.points, faces=faces[tag_cells[main_body_faces]], process=False
+        )
+        num_main_body_faces = main_body.faces.shape[0]
         main_body.fill_holes()
-        containing_cells = mesh.find_containing_cell(main_body.triangles_center)
-        new_tags[containing_cells[containing_cells >= 0]] = tag_value
+        for filled_triangle in main_body.faces[num_main_body_faces:]:
+            filled_cell = cell_of_vertex_triple.get(tuple(sorted(filled_triangle.tolist())))
+            if filled_cell is None:
+                _, filled_cell = nearest_centroid_tree.query(
+                    mesh.points[filled_triangle].mean(axis=0)
+                )
+            new_tags[filled_cell] = tag_value
     return new_tags
 
 

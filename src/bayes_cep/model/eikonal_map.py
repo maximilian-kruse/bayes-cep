@@ -129,7 +129,8 @@ class EikonalParameterToSolutionMap(interfaces.ParameterToSolutionMap):
                 vertex-based parameter onto simplices.
         """
         vertices = pv_mesh.points
-        simplices = get_triangle_connectivity(pv_mesh)
+        # eikonax (jax, single precision) takes 32-bit indices; pyvista 0.49 gives 64-bit ones.
+        simplices = get_triangle_connectivity(pv_mesh).astype(np.int32)
         self._vertex_to_simplex_matrix = interpolation_strategy.assemble_matrix(vertices, simplices)
         self._used_vertex_mask = self._find_used_vertices(self._vertex_to_simplex_matrix)
 

@@ -52,7 +52,10 @@ class FiberTensor(tensorfield.AbstractSimplexTensor):
     \mathbf{M} = \frac{1}{v_\parallel^2} f f^T + \frac{1}{v_\perp^2} f^\perp {f^\perp}^T,
     $$
 
-    for longitudinal/transversal conduction velocities $v_\parallel, v_\perp$.
+    for longitudinal/transversal conduction velocities $v_\parallel, v_\perp$. In 3D the metric of a
+    surface has rank two (it is zero along the surface normal). That is all the eikonal update
+    stencil needs: it evaluates the metric on edge vectors of a simplex, which lie in its tangent
+    plane, and eikonax checks positive definiteness on that plane.
 
     Note:
         The data are held in single precision (`float32`), like everything inside eikonax's solver

@@ -10,11 +10,11 @@ priors) and `eikonax` (`../eikonax`, differentiable eikonal solver); runs and st
 `pystuds` (`../pystuds`). Check their source directly when debugging across the package boundary.
 
 **Status:** the library in `src/` was rebuilt against the current `ls_bayesian`, `eikonax` and
-`pystuds` (branch `rewrite-core`): `mesh/`, `model/`, `optimization/`, `laplace/`, `mcmc/`,
-`statistics/`, `prior_calibration/`, `preprocessing/` and `visualization/`. The runs in
-`runs/` (preprocessing, MAP, cross-validation MAP, Laplace, MCMC, `reference.py`) and the
-post-processing `scripts/` are ported. There are no study modules yet (`studies/` does not exist):
-they are written when a study is needed.
+`pystuds`: `mesh/`, `model/`, `optimization/`, `laplace/`, `mcmc/`, `statistics/`,
+`prior_calibration/`, `preprocessing/` and `visualization/`. The runs in `runs/` (preprocessing,
+MAP with optional held-out split, Laplace, MCMC, moment fit, prior mean) and the post-processing
+`scripts/postprocess/` are ported. There are no study modules yet (`studies/` does not exist): they
+are written when a study is needed.
 
 **Procedure (non-trivial tasks):** inspect code/conventions → short plan → smallest appropriate
 change → run checks → review diff.
@@ -24,10 +24,10 @@ change → run checks → review diff.
   hand-edit `pixi.lock`; commit it with `pyproject.toml` (all pixi config; no `pixi.toml`).
 - Envs: `default`, `dev` (+ruff, pre-commit, jupyter), `test` (+pytest). Tools need `-e`:
   `pixi run -e dev ruff check src` / `ruff format src`.
-- There is no test suite (removed on purpose, commit `92fb8f1`); the `test` env stays for a future
-  one. Do not recreate tests unasked.
+- Tests: `pixi run -e test pytest` (about 15 s). See "Tests" below for what the suite covers and
+  what it deliberately does not.
 - Pre-commit (`.pre-commit-config.yaml`, copied from `ls-bayesian`): file hygiene, ruff on `src/`,
-  `runs/`, `scripts/` and `notebooks/`, `validate-pyproject`. No
+  `runs/`, `scripts/`, `tests/` and `notebooks/`, `validate-pyproject`. No
   `nbstripout`: tracked notebooks keep their outputs. The hooks are not installed by default
   (`pixi run -e dev pre-commit install`).
 - CLI: `bcep-study` (`runs.shared.study_cli`; task `study`) with the commands `show`,
@@ -59,7 +59,8 @@ fiber-orientation angle per mesh vertex.
   approximation (`ls_bayesian.lowrank`) from the Gauss-Newton products of the `LogPosterior` and
   `model/prior_view.PriorGaussianView` (the prior as reference covariance and MCMC reference
   measure); the eigensolver is any `GeneralizedEigensolver`.
-- `mcmc/`: `diagnostics.py` (ESS and autocorrelation of the axial angle, on the sine deviation),
+- `mcmc/`: `diagnostics.py` (ESS and autocorrelation of the axial angle, on the sine deviation;
+  pooling of several chains: pooled axial mean, R-hat estimates, credible interval),
   `MCMCBuilder` for pCN, MALA and HMC (`PcnSettings`, `MalaSettings`,
   `HmcSettings`: the type of the settings selects the algorithm; HMC adds the leapfrog steps and
   jitter; `build` returns the sampler with its outputs).
@@ -138,9 +139,9 @@ the id). A **study** is a fixed list of runs from a base config plus sweeps (`Ax
     `ComputedLaplaceApproximation` (computed in the run from a MAP estimate) or
     `StoredLaplaceApproximation` (the eigenpairs of a finished `laplace.py` run, shared by a sweep
     of chains), both in `shared/mcmc_approximation.py`; `initial_state` may be a draw from the
-    approximation. The algorithm (pCN, MALA, HMC) is the type of `sampler`. The run streams the chain
-    diagnostics; `compute_posterior_summary` and `compute_chain_diagnostics` are module functions (reused for
-    chains that did not finish).
+    approximation. The algorithm (pCN, MALA, HMC) is the type of `sampler`. The run streams the
+    chain diagnostics; `compute_posterior_summary` and `compute_chain_diagnostics` are module
+    functions.
   - The prior is calibrated by two runs: `moment_fit.py` scores a grid of kappa/tau against the
     fiber field of one patient (a study sweeps the patients), and `prior_mean.py` chooses the
     constant prior mean that fits synthetic observations best (the file a preprocessing run reads
@@ -151,19 +152,53 @@ the id). A **study** is a fixed list of runs from a base config plus sweeps (`Ax
   `root` is the study directory. A study of inference runs sweeps `problem.data_dir` over the
   `results` directories of the preprocessing runs. After `bcep-study collect` (which writes
   `<study>/summary/run_table.csv`: the swept parameters and the metrics), the scripts in
-  `scripts/` post-process it: `postprocess_map_study.py` (heatmaps over kappa/tau, run
-  comparisons), `postprocess_mcmc_study.py` (step-width comparison, and the pooled posterior of the chains that differ by their seed),
-  `postprocess_prior_selection_study.py` (prior selection by skill, Laplace evidence or held-out
+  `scripts/postprocess/` post-process it: `map_study.py` (heatmaps over kappa/tau, run
+  comparisons), `mcmc_study.py` (step-width comparison, and the pooled posterior of the chains
+  that differ by their seed),
+  `prior_selection_study.py` (prior selection by skill, Laplace evidence or held-out
   score; the studies must sweep `problem.data_dir`, `problem.prior.kappa` and `problem.prior.tau`),
-  `postprocess_prior_calibration_study.py` (pools the moment fits of the patients: best pairs,
-  out-of-sample table, pooled estimate) and `postprocess_truncated_chains.py` (diagnostics of chains that did not finish). Run
-  them with `pixi run python scripts/<name>.py`.
+  `moment_fit_study.py` (pools the moment fits of the patients: best pairs,
+  out-of-sample table, pooled estimate). They share `runs/shared/study_summary.py` (reading the
+  done runs of a study, the data directory of a run, the kappa/tau heatmap); the selection script
+  writes all its files into the summary directory of the MAP study. Run them with
+  `pixi run python scripts/postprocess/<name>.py`.
 - Notebooks (`notebooks/`) are for demonstration and save no data or provenance: `map`, `laplace`,
   `mcmc`, `prior_calibration`, `prior_exploration`, `forward_map`, `data_preprocessing`,
   `uac_transfer` (`synthetic_ground_truth` writes the synthetic ground truth that the runs read).
   The `laplace` and `mcmc` notebooks read the MAP estimate of a finished run. They import only
   from `bayes_cep`, never from `runs` (their parameters are spelled out). Do not execute them
   unasked. Build panels first and pass them to `plot_panels`; no long nested plot calls.
+
+## Tests
+The suite in `tests/` is deliberately slim and fast (the whole run takes well under half a minute).
+This is a liquid application layer, so the tests pin down what is stable: our own mathematics and
+the wiring between the parts, not the libraries underneath.
+- **Test our logic only.** `ls_bayesian`, `eikonax` and `pystuds` have their own suites: no
+  convergence, accuracy or algorithm tests of optimizers, samplers, eigensolvers, the eikonal solver
+  or the run machinery. Test that our wrappers call them correctly and that our adapters agree with
+  each other (e.g. the adjoint and the forward product of the map are transposes of each other, the
+  assembled posterior gradient matches finite differences, the vertex order survives the mesh
+  conversion).
+- **No full runs.** Never execute a MAP, Laplace or MCMC run, a study or a notebook in a test. Runs
+  are covered by their configurations (JSON round trip, identity) and records, and by the helper
+  functions of the scripts on fabricated tables or run directories.
+- **Invariants and analytical cases over snapshots.** Axial angles do not see the branch (θ and
+  θ + π), pooled halves of a chain equal the whole chain, interpolation reproduces a linear field.
+  No golden values of whole results; seed every generator (`np.random.default_rng(seed)`, the
+  `rng` fixture).
+- **Tolerances are justified once and never loosened to pass.** If a numerical result changes,
+  find out why. The forward map is single precision: finite-difference checks use a step of `1e-2`
+  and a relative tolerance of `1e-3` (the truncation error of the central difference), stated in
+  the test module.
+- **Tiny synthetic meshes.** `tests/helpers.py` builds a triangulated unit square; the real
+  patient meshes are used only to build reference configurations. The tests need no data that is
+  not tracked in `data/`.
+- **Layout.** One flat file per area (`test_<area>.py`), plain functions, `parametrize` for
+  variants, fixtures only in `conftest.py`, importable helpers in `helpers.py`. No markers, no
+  slow tier: a test that needs one does not belong here.
+- **A change of behavior needs a test only where it touches our logic or wiring.** A docstring
+  that a test contradicts is a bug in the docstring (fix it), not a reason to drop the test.
+- The `test` env has only `pytest`; do not add test dependencies unasked.
 
 ## Design & style
 - Priorities: numerical correctness > reproducibility > clear APIs > performance > convenience.

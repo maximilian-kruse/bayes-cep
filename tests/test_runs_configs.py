@@ -1,0 +1,118 @@
+"""The run configurations and records of `runs/`: they build, serialize and name their files.
+
+The run machinery (hashing, codec, execution) is `pystuds`; what is tested is that the
+configurations of this repository fit it: every reference configuration survives the JSON round
+trip, and the records name each of their files once.
+"""
+
+from collections.abc import Callable
+from functools import cache
+from pathlib import Path
+
+import numpy as np
+import pytest
+from pystuds.config import RunConfig
+
+from bayes_cep.mcmc.builder import MalaSettings, PcnSettings
+from runs.shared.inference import InferenceProblemConfig
+from runs.shared.posterior_summary import PosteriorSummary
+from runs.shared.preprocessed_data import PreprocessedData
+from runs.shared.records import ArrayRecord
+from runs.shared.reference import (
+    reference_cross_validation_map_config,
+    reference_inference_problem,
+    reference_laplace_config,
+    reference_laplace_mcmc_config,
+    reference_map_config,
+    reference_mcmc_config,
+    reference_moment_fit_config,
+    reference_preprocessing_config,
+    reference_prior_mean_config,
+)
+
+PATIENT = Path("data/preprocessed/patient_01")
+MESH = PATIENT / "mesh_coarse.vtu"
+FINE_MESH = PATIENT / "mesh_fine.vtu"
+BASIS = PATIENT / "basis_coarse.npy"
+GROUND_TRUTH = PATIENT / "synthetic_angles_coarse.npy"
+DATA_DIR = Path("some/preprocessing/run/results")
+ESTIMATE = Path("some/map/results/map_estimate.npy")
+
+
+@cache
+def _problem() -> InferenceProblemConfig:
+    return reference_inference_problem(MESH, FINE_MESH, BASIS, DATA_DIR)
+
+
+REFERENCE_CONFIGS: dict[str, Callable[[], RunConfig]] = {
+    "moment_fit": lambda: reference_moment_fit_config(MESH, PATIENT / "smoothed_angles_coarse.npy"),
+    "prior_mean": lambda: reference_prior_mean_config(MESH, FINE_MESH, BASIS, GROUND_TRUTH),
+    "preprocessing": lambda: reference_preprocessing_config(
+        MESH, FINE_MESH, BASIS, GROUND_TRUTH, None
+    ),
+    "map": lambda: reference_map_config(_problem()),
+    "cross_validation_map": lambda: reference_cross_validation_map_config(_problem()),
+    "laplace": lambda: reference_laplace_config(_problem(), ESTIMATE),
+    "mcmc": lambda: reference_mcmc_config(_problem(), ESTIMATE),
+    "laplace_mcmc_computed": lambda: reference_laplace_mcmc_config(
+        _problem(), ESTIMATE, MalaSettings, None
+    ),
+    "laplace_mcmc_stored": lambda: reference_laplace_mcmc_config(
+        _problem(), ESTIMATE, PcnSettings, Path("some/laplace/results")
+    ),
+}
+
+
+@pytest.mark.parametrize("name", REFERENCE_CONFIGS)
+def test_reference_configuration_survives_the_json_round_trip(name: str) -> None:
+    config = REFERENCE_CONFIGS[name]()
+
+    restored = type(config).from_json_dict(config.to_json_dict())
+
+    assert restored == config
+    assert restored.run_id == config.run_id
+
+
+def test_a_held_out_fold_changes_the_identity_of_a_map_run() -> None:
+    plain = reference_map_config(_problem())
+    held_out = reference_cross_validation_map_config(_problem())
+
+    assert plain.run_id != held_out.run_id
+
+
+def test_sampler_type_is_part_of_the_identity_of_an_mcmc_run() -> None:
+    configs = [
+        reference_laplace_mcmc_config(_problem(), ESTIMATE, sampler, None)
+        for sampler in (PcnSettings, MalaSettings)
+    ]
+
+    assert configs[0].run_id != configs[1].run_id
+
+
+# ==================================================================================================
+def test_a_record_saves_and_loads_every_field(tmp_path: Path) -> None:
+    summary = PosteriorSummary(axial_mean=np.arange(4.0), axial_std=np.ones(4))
+
+    summary.save(tmp_path / "results")
+    loaded = PosteriorSummary.load(tmp_path / "results")
+
+    np.testing.assert_array_equal(loaded.axial_mean, summary.axial_mean)
+    np.testing.assert_array_equal(loaded.axial_std, summary.axial_std)
+
+
+@pytest.mark.parametrize("record", [PosteriorSummary, PreprocessedData])
+def test_a_record_names_each_of_its_files_once(record: type[ArrayRecord]) -> None:
+    file_names = list(record.FILE_NAMES.values())
+
+    assert len(file_names) == len(set(file_names))
+    assert all(name.endswith(".npy") for name in file_names)
+
+
+def test_describing_the_files_of_a_record_needs_a_text_for_every_field() -> None:
+    descriptions = {field: "text" for field in PosteriorSummary.FILE_NAMES}
+
+    assert set(PosteriorSummary.describe_files(descriptions)) == set(
+        PosteriorSummary.FILE_NAMES.values()
+    )
+    with pytest.raises(ValueError, match="descriptions"):
+        PosteriorSummary.describe_files({"axial_mean": "only one"})

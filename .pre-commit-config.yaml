@@ -22,9 +22,9 @@ repos:
     rev: v0.17.7
     hooks:
       - id: ruff-check
-        files: ^(src|runs|scripts|notebooks)/
+        files: ^(src|runs|scripts|tests|notebooks)/
       - id: ruff-format
-        files: ^(src|runs|scripts|notebooks)/
+        files: ^(src|runs|scripts|tests|notebooks)/
 
   - repo: https://github.com/abravalheri/validate-pyproject
     rev: v0.27

@@ -15,7 +15,7 @@ patients, and writes into its `summary/` directory:
 The pair of the sum of all loss surfaces is printed: the choice for a patient that is not in the
 data. A patient is named by the directory of its mesh. Only runs in the state `done` are used.
 
-Usage: pixi run python scripts/postprocess_prior_calibration_study.py STUDY_DIR
+Usage: pixi run python scripts/postprocess/moment_fit_study.py STUDY_DIR
 """
 
 import argparse
@@ -28,13 +28,13 @@ from pystuds.directories import StudyDirectory
 from bayes_cep.prior_calibration.moment_fit import MomentFitResult, pool_losses
 from bayes_cep.visualization.panel_plots import plot_panels
 from runs.run_types.moment_fit import MOMENT_FIT_RESULT_FILE_NAME, build_loss_surface_panel
+from runs.shared.study_summary import read_done_runs
 
 
 def main() -> None:
     arguments = _parse_arguments()
     study = StudyDirectory(arguments.study_dir)
-    table = pd.read_csv(study.summary_dir / "run_table.csv")
-    results = _read_results(study, table[table["state"] == "done"]["run_id"])
+    results = _read_results(study, read_done_runs(study, frozenset())["run_id"])
     if len(results) < 2:
         raise SystemExit(f"At least two finished runs are needed, found {len(results)}.")
     first = next(iter(results.values()))

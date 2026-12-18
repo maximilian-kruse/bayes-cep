@@ -9,7 +9,7 @@ With a `split` the run is one fold of a cross-validation of the prior parameters
 one fold of the observations, maximizes the posterior of the others and predicts the activation
 times at the held-out vertices. That score does not use the ground truth, so it is available for
 real data as well. A study sweeps the prior parameters and the folds;
-`scripts/postprocess_prior_selection_study.py` averages the score over the folds.
+`scripts/postprocess/prior_selection_study.py` averages the score over the folds.
 
 Classes:
     MapRunConfig: Which posterior to maximize, with which optimizer, and optionally which fold of

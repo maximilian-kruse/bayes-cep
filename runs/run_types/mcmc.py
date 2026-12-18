@@ -199,7 +199,7 @@ class ChainDiagnostics(ArrayRecord):
 
     Attributes:
         effective_sample_size (np.ndarray): Split-chain effective sample size per vertex, shape
-            `(num_vertices,)`; `nan` for a constant vertex.
+            `(num_vertices,)`; the number of samples for a constant vertex.
         autocorrelation_time (np.ndarray): Same shape, in samples: the number of samples of the
             two half-chains after the burn-in over the effective sample size.
         component_indices (np.ndarray): The plotted vertices, shape `(num_components,)`.
@@ -276,21 +276,12 @@ class McmcRun(Run[McmcRunConfig]):
 
     @override
     def report(self, directory: RunDirectory) -> None:
-        self.render_report(directory.plots_path, directory.results_path, directory.read_metrics())
-
-    def render_report(self, plots: Path, results: Path, metrics: Metrics) -> None:
-        """Plot the summary and the diagnostics of a chain.
-
-        Separate from `report` so that the files of a chain that did not finish (see
-        `scripts/postprocess_truncated_chains.py`) can be plotted from another directory.
-
-        Args:
-            plots (Path): Directory the plots are written to; created if missing.
-            results (Path): Directory with the `PosteriorSummary` and `ChainDiagnostics` files.
-            metrics (Metrics): Metrics of the chain, of which the titles of the plots use
-                `posterior_std_mean_deg`, `effective_sample_size_min` and
-                `autocorrelation_time_max`.
-        """
+        """Plot the summary and the diagnostics of the chain from the files of a finished run."""
+        plots, results, metrics = (
+            directory.plots_path,
+            directory.results_path,
+            directory.read_metrics(),
+        )
         config = self.config
         plots.mkdir(parents=True, exist_ok=True)
         diagnostics = ChainDiagnostics.load(results)

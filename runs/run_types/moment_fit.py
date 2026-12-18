@@ -3,7 +3,7 @@ r"""Moment fit run: the prior parameters $\kappa$, $\tau$ that fit an observed f
 The run scores a grid of $(\kappa, \tau)$ by how far the statistics of prior samples on the mesh
 are from those of the field (see `bayes_cep.prior_calibration.moment_fit`). It uses no activation
 times and no ground truth, only the field, so it applies to a patient field as well. A study
-sweeps the field of the patients; `scripts/postprocess_prior_calibration_study.py` pools their
+sweeps the field of the patients; `scripts/postprocess/moment_fit_study.py` pools their
 loss surfaces.
 
 Classes:

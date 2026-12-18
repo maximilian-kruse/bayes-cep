@@ -117,9 +117,9 @@ class PlotStyle:
         The color map of the heatmaps is registered under `SEQUENTIAL_COLORMAP_NAME`, which is what
         `image.cmap` names, so that a panel that asks for no color map gets it.
         """
-        mpl.colormaps.register(
-            self.build_sequential_colormap(), name=SEQUENTIAL_COLORMAP_NAME, force=True
-        )
+        if SEQUENTIAL_COLORMAP_NAME in mpl.colormaps:
+            mpl.colormaps.unregister(SEQUENTIAL_COLORMAP_NAME)  # registering over it warns
+        mpl.colormaps.register(self.build_sequential_colormap(), name=SEQUENTIAL_COLORMAP_NAME)
         with mpl.rc_context(self.build_rc_params()):
             yield
 

@@ -1,0 +1,45 @@
+/* Color scheme */
+html[data-theme="light"] {
+  --pst-color-primary: #62748e;
+  --pst-color-secondary: #62748e;
+  --pst-color-link: #4a5a72;
+}
+html[data-theme="dark"] {
+  --pst-color-primary: #8fa1ba;
+  --pst-color-secondary: #8fa1ba;
+  --pst-color-link: #9db0c9;
+}
+
+/* Landing page cards */
+html[data-theme="light"] {
+  --bayescep-card-accent: #8b94a1;
+  --bayescep-card-text: #4b5563;
+}
+
+html[data-theme="dark"] {
+  --bayescep-card-accent: #7a828d;
+  --bayescep-card-text: #c4c9d0;
+}
+
+.sd-card.bayescep-card {
+  border: 1px solid var(--pst-color-border);
+  border-top: 4px solid var(--bayescep-card-accent);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.sd-card.bayescep-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.15);
+}
+
+.bayescep-card .sd-card-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--bayescep-card-text);
+  font-size: 1.1rem;
+}
+
+.bayescep-card .card-icon {
+  color: var(--bayescep-card-text);
+}

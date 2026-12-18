@@ -27,7 +27,7 @@ change → run checks → review diff.
 - Tests: `pixi run -e test pytest` (about 15 s). See "Tests" below for what the suite covers and
   what it deliberately does not.
 - Pre-commit (`.pre-commit-config.yaml`, copied from `ls-bayesian`): file hygiene, ruff on `src/`,
-  `runs/`, `scripts/`, `tests/` and `notebooks/`, `validate-pyproject`. No
+  `runs/`, `scripts/`, `tests/`, `notebooks/` and `docs/`, `validate-pyproject`. No
   `nbstripout`: tracked notebooks keep their outputs. The hooks are not installed by default
   (`pixi run -e dev pre-commit install`).
 - CLI: `bcep-study` (`runs.shared.study_cli`; task `study`) with the commands `show`,
@@ -201,6 +201,21 @@ the wiring between the parts, not the libraries underneath.
   that a test contradicts is a bug in the docstring (fix it), not a reason to drop the test.
 - The `test` env has only `pytest`; do not add test dependencies unasked.
 
+## Documentation
+Sphinx with the stack of `ls-bayesian` (pydata theme, MyST, autosummary, napoleon): `pixi run -e docs
+docs` builds `docs/_build/html`, `pixi run -e docs docs-serve` serves it.
+- `docs/api/`: one page per subpackage of `src/bayes_cep/`, generated from the docstrings (module
+  lists only; the generated pages are not tracked). The application layer (`runs/`, `scripts/`)
+  is deliberately not in the API reference: it changes too often.
+- `docs/guide/` (runs and studies, data) and `docs/method/` (model, prior calibration,
+  conventions) are prose. A change of a run type, a post-processing script, the data layout or a
+  convention must update the page that describes it.
+- `docs/conf.py` converts `$...$` / `$$...$$` math and the `[`Name`][path]` links of the
+  docstrings; new docstring syntax needs a conversion there.
+- The notebooks are copied into the build and rendered with their stored outputs; the build never
+  executes them (`nb_execution_mode = "off"`). Warnings are not errors yet: keep the build free of
+  them, and turn on `-W` in the task when it has been clean for a while.
+
 ## Design & style
 - Priorities: numerical correctness > reproducibility > clear APIs > performance > convenience.
 - Explicit over clever; composition over inheritance; frozen dataclasses for settings; adapters for
@@ -209,8 +224,9 @@ the wiring between the parts, not the libraries underneath.
   functions for behavior private to a class.
 - Google docstrings, full type hints, `@override`, ruff (`E,W,F,I,UP,B,SIM,TID252`, line-length
   100, no relative imports); no `# noqa` without a documented reason.
-- Docstring math/shapes/dtypes; LaTeX via raw docstrings (`r"""..."""`); mkdocstrings full-path
-  links, e.g. `` [`FiberAnglePrior`][bayes_cep.model.prior.FiberAnglePrior] ``.
+- Docstring math/shapes/dtypes; LaTeX via raw docstrings (`r"""..."""`); full-path
+  links, e.g. `` [`FiberAnglePrior`][bayes_cep.model.prior.FiberAnglePrior] `` (`docs/conf.py`
+  turns them into Sphinx cross-references).
 
 ## Numerical code
 Before changing an algorithm: understand the math, preserve semantics, check shapes, vertex-vs-

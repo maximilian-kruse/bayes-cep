@@ -228,3 +228,8 @@ data/mcmc/samples.zarr/
 
 # Claude Code worktrees
 .claude/worktrees/
+
+# Sphinx
+docs/_build/
+docs/api/generated/
+docs/notebooks/

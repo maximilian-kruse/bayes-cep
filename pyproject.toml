@@ -96,6 +96,18 @@ trame-pyvista = ">=0.1.7"
 [tool.pixi.feature.test.dependencies]
 pytest = ">=9.1.1"
 
+[tool.pixi.feature.docs.dependencies]
+sphinx = ">=8"
+pydata-sphinx-theme = ">=0.16"
+myst-nb = ">=1.2"
+sphinx-copybutton = ">=0.5"
+sphinx-design = ">=0.6"
+sphinx-autobuild = ">=2024.10"
+
+[tool.pixi.feature.docs.tasks]
+docs = "sphinx-build --keep-going -b html docs docs/_build/html"
+docs-serve = "sphinx-autobuild docs docs/_build/html --watch src --ignore docs/notebooks"
+
 # The GPU environment: the same packages with the CUDA build of jaxlib, for the nodes of the GPU
 # partitions (`pixi run -e gpu bcep-study ...`, see `studies/map_synthetic_gpu.py`). The CUDA runtime
 # libraries come with the conda packages, so only the driver is needed on the node.
@@ -111,6 +123,7 @@ jaxlib = { version = ">=0.12", build = "*cuda12*" }
 default = { solve-group = "default" }
 dev = { features = ["dev"], solve-group = "default" }
 test = { features = ["dev", "test"], solve-group = "default" }
+docs = { features = ["docs"], solve-group = "default" }
 gpu = { features = ["gpu"], solve-group = "gpu" }
 
 # ==================================================================================================

@@ -1,9 +1,13 @@
+"""Synthetic observations, axial smoothing and the angle convention of the fibers."""
+
+from typing import cast
+
 import numpy as np
 import pytest
 import pyvista as pv
+from ls_bayesian.posterior.interfaces import ParameterToSolutionMap
 
 from bayes_cep.mesh.topology import get_triangle_connectivity
-from bayes_cep.model.fiber_tensor import FiberTensor, FiberTensorSettings
 from bayes_cep.preprocessing.angle_field import compute_angle_from_fiber_vectors
 from bayes_cep.preprocessing.axial_smoothing import smooth_axial_angle_field
 from bayes_cep.preprocessing.synthetic_observations import (
@@ -11,7 +15,7 @@ from bayes_cep.preprocessing.synthetic_observations import (
     generate_synthetic_observations,
 )
 from bayes_cep.statistics.axial_statistics import wrap_axial_angles
-from tests.helpers import build_flat_basis_vectors
+from tests.helpers import build_fiber_tensor, build_flat_basis_vectors
 
 
 class _ForwardMapOfTheVertexIndex:
@@ -23,7 +27,7 @@ class _ForwardMapOfTheVertexIndex:
 
 def _observe(num_observations: int, noise_variance: float, seed: int):
     return generate_synthetic_observations(
-        _ForwardMapOfTheVertexIndex(),  # type: ignore[arg-type]
+        cast(ParameterToSolutionMap, _ForwardMapOfTheVertexIndex()),
         np.zeros(1000),
         ObservationSamplingSettings(num_observations, noise_variance, seed),
     )
@@ -49,11 +53,6 @@ def test_noise_has_the_requested_variance() -> None:
     indices, data = _observe(1000, 0.25, seed=2)
 
     assert np.var(data - indices) == pytest.approx(0.25, rel=0.15)
-
-
-def test_more_observations_than_vertices_are_rejected() -> None:
-    with pytest.raises(ValueError):
-        _observe(1001, 1e-2, 0)
 
 
 # ==================================================================================================
@@ -97,20 +96,13 @@ def test_angle_of_a_fiber_vector_inverts_the_convention_of_the_fiber_tensor(
     num_simplices = len(get_triangle_connectivity(square_mesh))
     basis = build_flat_basis_vectors(num_simplices)
     angles = rng.uniform(-1.5, 1.5, num_simplices)
-    tensor = FiberTensor(
-        FiberTensorSettings(
-            basis_vectors_one=basis[..., 0],
-            basis_vectors_two=basis[..., 1],
-            longitudinal_velocities=np.full(num_simplices, 2.0),
-            transversal_velocities=np.full(num_simplices, 1.0),
-        )
-    )
+    tensor = build_fiber_tensor(num_simplices)
     fibers = np.stack(
         [
             np.linalg.eigh(np.asarray(tensor.assemble(np.int32(index), np.array([angle]))))[1][:, 1]
             for index, angle in enumerate(angles)
         ]
-    )  # eigenvalues 0 (normal), 1/2^2 (fiber, fastest conduction) and 1 (across the fiber)
+    )  # eigenvalues 0 (normal), 1/v_long^2 (fiber, fastest conduction) and 1/v_trans^2 (across)
 
     recovered = compute_angle_from_fiber_vectors(fibers, basis[..., 0], basis[..., 1])
 

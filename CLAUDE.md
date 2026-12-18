@@ -193,8 +193,9 @@ the wiring between the parts, not the libraries underneath.
 - **Tiny synthetic meshes.** `tests/helpers.py` builds a triangulated unit square; the real
   patient meshes are used only to build reference configurations. The tests need no data that is
   not tracked in `data/`.
-- **Layout.** One flat file per area (`test_<area>.py`), plain functions, `parametrize` for
-  variants, fixtures only in `conftest.py`, importable helpers in `helpers.py`. No markers, no
+- **Layout.** One flat file per area of the code (`test_<area>.py`), plain functions with full
+  type hints, `parametrize` for variants, fixtures only in `conftest.py`, importable helpers and
+  constants in `helpers.py`. A setup that two tests share is a fixture or a helper, never copied. No markers, no
   slow tier: a test that needs one does not belong here.
 - **A change of behavior needs a test only where it touches our logic or wiring.** A docstring
   that a test contradicts is a bug in the docstring (fix it), not a reason to drop the test.

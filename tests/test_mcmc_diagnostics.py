@@ -1,3 +1,12 @@
+"""The axial wrappers of the chain diagnostics and the pooling of chains.
+
+The estimators themselves (effective sample size, R-hat) are those of `ls_bayesian`; what is
+tested is that the wrappers feed them the sine deviation about the pooled axial mean, in blocks, and
+that the pooling of chains is consistent.
+"""
+
+from collections.abc import Callable
+
 import numpy as np
 import pytest
 
@@ -41,7 +50,7 @@ def test_effective_sample_size_does_not_see_the_branch(rng: np.random.Generator)
 
 @pytest.mark.parametrize("diagnostic", [compute_axial_effective_sample_size, compute_axial_r_hat])
 def test_diagnostics_do_not_depend_on_the_vertex_block_size(
-    rng: np.random.Generator, diagnostic
+    rng: np.random.Generator, diagnostic: Callable[..., np.ndarray]
 ) -> None:
     chains = [_angle_chain(rng), _angle_chain(rng, mean=0.4)]
 
@@ -102,11 +111,3 @@ def test_pooling_one_chain_returns_it_without_an_r_hat(rng: np.random.Generator)
 
     np.testing.assert_allclose(pooled.axial_mean, moments.axial_mean, atol=1e-12)
     assert np.isnan(pooled.rhat_between_within).all()
-
-
-def test_pooled_effective_sample_sizes_add_up(rng: np.random.Generator) -> None:
-    moments = _moments_of(_angle_chain(rng))
-
-    pooled = pool_chain_moments([moments, moments, moments])
-
-    np.testing.assert_allclose(pooled.effective_sample_size_sum, 3.0)

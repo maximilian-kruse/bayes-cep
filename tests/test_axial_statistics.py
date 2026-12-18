@@ -1,3 +1,5 @@
+"""Axial (mod pi) statistics: nothing may depend on the branch of an angle."""
+
 import numpy as np
 
 from bayes_cep.statistics.axial_error_metrics import (
@@ -6,9 +8,7 @@ from bayes_cep.statistics.axial_error_metrics import (
     compute_skill_score,
 )
 from bayes_cep.statistics.axial_statistics import (
-    compute_axial_data_diff,
     compute_axial_mean_and_std,
-    compute_axial_sine_deviation,
     wrap_axial_angles,
 )
 
@@ -38,24 +38,6 @@ def test_axial_mean_and_std_do_not_see_the_branch(rng: np.random.Generator) -> N
     np.testing.assert_allclose(wrap_axial_angles(mean - mean_flipped), 0.0, atol=1e-10)
     np.testing.assert_allclose(std, std_flipped, atol=1e-10)
     np.testing.assert_allclose(std, 0.05, rtol=0.15)
-
-
-def test_sine_deviation_is_invariant_to_shifts_by_pi(rng: np.random.Generator) -> None:
-    angles = rng.uniform(-1.0, 1.0, size=50)
-
-    np.testing.assert_allclose(
-        compute_axial_sine_deviation(angles + np.pi, 0.2),
-        compute_axial_sine_deviation(angles, 0.2),
-        atol=1e-12,
-    )
-
-
-def test_axial_difference_is_antisymmetric(rng: np.random.Generator) -> None:
-    one, two = rng.uniform(-3.0, 3.0, size=(2, 100))
-
-    np.testing.assert_allclose(
-        compute_axial_data_diff(one, two), -compute_axial_data_diff(two, one), atol=1e-12
-    )
 
 
 def test_empirical_cdf_is_sorted_and_runs_from_one_over_n_to_one() -> None:

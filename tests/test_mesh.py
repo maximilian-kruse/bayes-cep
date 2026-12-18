@@ -1,3 +1,5 @@
+"""The mesh layer: loading, the conversion to dolfinx, topology and interpolation."""
+
 from pathlib import Path
 
 import numpy as np
@@ -5,11 +7,13 @@ import pytest
 import pyvista as pv
 
 from bayes_cep.mesh.interpolation import (
+    InterpolationStrategy,
     LinearInterpolationStrategy,
     NearestNeighborInterpolationStrategy,
 )
 from bayes_cep.mesh.io import create_dolfinx_mesh, load_pyvista_mesh
 from bayes_cep.mesh.topology import find_unique_edges, get_triangle_connectivity
+from tests.helpers import SQUARE_MESH_SIDE
 
 
 def test_loaded_mesh_keeps_points_and_triangles(
@@ -51,8 +55,7 @@ def test_unique_edges_count_interior_edges_twice_and_boundary_edges_once(
 ) -> None:
     edges, counts = find_unique_edges(get_triangle_connectivity(square_mesh))
 
-    side = 5
-    assert (counts == 1).sum() == 4 * (side - 1)
+    assert (counts == 1).sum() == 4 * (SQUARE_MESH_SIDE - 1)
     assert set(counts) == {1, 2}
     assert len(edges) == len(set(map(tuple, edges)))
 
@@ -73,7 +76,7 @@ def test_linear_interpolation_reproduces_a_linear_field_at_the_centroids(
     "strategy", [LinearInterpolationStrategy(), NearestNeighborInterpolationStrategy()]
 )
 def test_interpolation_rows_are_weights_that_sum_to_one(
-    square_mesh: pv.UnstructuredGrid, strategy
+    square_mesh: pv.UnstructuredGrid, strategy: InterpolationStrategy
 ) -> None:
     connectivity = get_triangle_connectivity(square_mesh)
 

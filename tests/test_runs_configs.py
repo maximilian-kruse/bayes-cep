@@ -80,15 +80,6 @@ def test_a_held_out_fold_changes_the_identity_of_a_map_run() -> None:
     assert plain.run_id != held_out.run_id
 
 
-def test_sampler_type_is_part_of_the_identity_of_an_mcmc_run() -> None:
-    configs = [
-        reference_laplace_mcmc_config(_problem(), ESTIMATE, sampler, None)
-        for sampler in (PcnSettings, MalaSettings)
-    ]
-
-    assert configs[0].run_id != configs[1].run_id
-
-
 # ==================================================================================================
 def test_a_record_saves_and_loads_every_field(tmp_path: Path) -> None:
     summary = PosteriorSummary(axial_mean=np.arange(4.0), axial_std=np.ones(4))

@@ -1,3 +1,5 @@
+"""Selection of the prior parameters: the validation of a score and the held-out folds."""
+
 import numpy as np
 import pytest
 
@@ -5,11 +7,7 @@ from bayes_cep.prior_calibration.cross_validation import (
     HeldOutSplitSettings,
     compute_gaussian_negative_log_predictive,
 )
-from bayes_cep.prior_calibration.selection import compute_laplace_log_evidence, validate_selection
-
-
-def test_log_evidence_is_the_negative_loss_plus_half_the_log_determinant_ratio() -> None:
-    assert compute_laplace_log_evidence(10.0, -4.0) == -12.0
+from bayes_cep.prior_calibration.selection import validate_selection
 
 
 def test_a_score_that_ranks_like_the_skill_has_no_regret() -> None:

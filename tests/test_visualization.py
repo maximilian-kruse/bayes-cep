@@ -1,3 +1,5 @@
+"""The plotting layer renders to a file; the look of the plots is not tested."""
+
 import warnings
 from pathlib import Path
 

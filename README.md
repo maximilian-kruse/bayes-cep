@@ -1,3 +1,9 @@
+![CI](https://img.shields.io/github/actions/workflow/status/maximilian-kruse/bayes-cep/ci.yaml?label=CI)
+![Docs](https://img.shields.io/github/actions/workflow/status/maximilian-kruse/bayes-cep/docs.yaml?label=Docs)
+![Python Version](https://img.shields.io/python/required-version-toml?tomlFilePath=https%3A%2F%2Fraw.githubusercontent.com%2Fmaximilian-kruse%2Fbayes-cep%2Fmain%2Fpyproject.toml)
+![License](https://img.shields.io/github/license/maximilian-kruse/bayes-cep)
+![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)
+
 # Bayes-CEP
 
 Non-parametric Bayesian inference of myocardial fiber orientations from electrical activation data.

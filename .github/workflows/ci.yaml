@@ -1,0 +1,194 @@
+name: CI
+run-name: Continuous Integration for PRs or changes to main branch
+
+# -- Trigger Events --------------------------------------------------------------------------------
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+# -- Permissions and Concurrency -------------------------------------------------------------------
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# -- Jobs ------------------------------------------------------------------------------------------
+# bayes-cep installs its sibling packages as editable path dependencies (`../ls-bayesian`, ...), so
+# every job checks them out next to the repository, in the layout of a development machine:
+# workspace/{bayes-cep, ls-bayesian, eikonax, pystuds, uac-py}. They are taken from their default
+# branches; the lock file has to match them (`locked: true`).
+jobs:
+  # Run all pre-commit hooks: formatting, linting and file hygiene
+  pre-commit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        id: checkout-code
+        uses: actions/checkout@v7
+        with:
+          path: bayes-cep
+          fetch-depth: 0
+      - name: Checkout ls-bayesian
+        id: checkout-ls-bayesian
+        uses: actions/checkout@v7
+        with:
+          repository: maximilian-kruse/ls-bayesian
+          path: ls-bayesian
+          fetch-depth: 0
+      - name: Checkout eikonax
+        id: checkout-eikonax
+        uses: actions/checkout@v7
+        with:
+          repository: maximilian-kruse/eikonax
+          path: eikonax
+          fetch-depth: 0
+      - name: Checkout pystuds
+        id: checkout-pystuds
+        uses: actions/checkout@v7
+        with:
+          repository: maximilian-kruse/pystuds
+          path: pystuds
+          fetch-depth: 0
+      - name: Checkout uac-py
+        id: checkout-uac-py
+        uses: actions/checkout@v7
+        with:
+          repository: maximilian-kruse/uac-py
+          path: uac-py
+          fetch-depth: 0
+      - name: Set up pixi
+        id: setup-pixi
+        uses: prefix-dev/setup-pixi@v0
+        with:
+          manifest-path: bayes-cep/pyproject.toml
+          environments: dev
+          locked: true
+      - name: Run pre-commit hooks
+        id: run-pre-commit
+        working-directory: bayes-cep
+        run: pixi run -e dev pre-commit run --all-files --show-diff-on-failure
+
+  # Run the slim test suite of the own logic and wiring
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        id: checkout-code
+        uses: actions/checkout@v7
+        with:
+          path: bayes-cep
+          fetch-depth: 0
+      - name: Checkout ls-bayesian
+        id: checkout-ls-bayesian
+        uses: actions/checkout@v7
+        with:
+          repository: maximilian-kruse/ls-bayesian
+          path: ls-bayesian
+          fetch-depth: 0
+      - name: Checkout eikonax
+        id: checkout-eikonax
+        uses: actions/checkout@v7
+        with:
+          repository: maximilian-kruse/eikonax
+          path: eikonax
+          fetch-depth: 0
+      - name: Checkout pystuds
+        id: checkout-pystuds
+        uses: actions/checkout@v7
+        with:
+          repository: maximilian-kruse/pystuds
+          path: pystuds
+          fetch-depth: 0
+      - name: Checkout uac-py
+        id: checkout-uac-py
+        uses: actions/checkout@v7
+        with:
+          repository: maximilian-kruse/uac-py
+          path: uac-py
+          fetch-depth: 0
+      - name: Install virtual display for PyVista
+        id: install-xvfb
+        run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0
+      - name: Set up pixi
+        id: setup-pixi
+        uses: prefix-dev/setup-pixi@v0
+        with:
+          manifest-path: bayes-cep/pyproject.toml
+          environments: test
+          locked: true
+      - name: Run tests
+        id: run-tests
+        working-directory: bayes-cep
+        run: xvfb-run -a pixi run -e test pytest
+
+  # Build documentation without deploying
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        id: checkout-code
+        uses: actions/checkout@v7
+        with:
+          path: bayes-cep
+          fetch-depth: 0
+      - name: Checkout ls-bayesian
+        id: checkout-ls-bayesian
+        uses: actions/checkout@v7
+        with:
+          repository: maximilian-kruse/ls-bayesian
+          path: ls-bayesian
+          fetch-depth: 0
+      - name: Checkout eikonax
+        id: checkout-eikonax
+        uses: actions/checkout@v7
+        with:
+          repository: maximilian-kruse/eikonax
+          path: eikonax
+          fetch-depth: 0
+      - name: Checkout pystuds
+        id: checkout-pystuds
+        uses: actions/checkout@v7
+        with:
+          repository: maximilian-kruse/pystuds
+          path: pystuds
+          fetch-depth: 0
+      - name: Checkout uac-py
+        id: checkout-uac-py
+        uses: actions/checkout@v7
+        with:
+          repository: maximilian-kruse/uac-py
+          path: uac-py
+          fetch-depth: 0
+      - name: Install virtual display for PyVista
+        id: install-xvfb
+        run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0
+      - name: Set up pixi
+        id: setup-pixi
+        uses: prefix-dev/setup-pixi@v0
+        with:
+          manifest-path: bayes-cep/pyproject.toml
+          environments: docs
+          locked: true
+      - name: Build Sphinx documentation
+        id: build-docs
+        working-directory: bayes-cep
+        run: xvfb-run -a pixi run -e docs docs
+
+  # Single result for branch protection: require this job instead of each job above
+  ci-result:
+    if: always()
+    runs-on: ubuntu-latest
+    needs: [pre-commit, test, docs]
+    steps:
+      - name: Check results of all jobs
+        id: check-results
+        run: |
+          echo '${{ toJSON(needs) }}'
+          test "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}" = "false"

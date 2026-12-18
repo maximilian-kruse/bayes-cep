@@ -79,6 +79,7 @@ html_theme_options = {
         "image_light": "images/logo-light.svg",
         "image_dark": "images/logo-dark.svg",
     },
+    "github_url": "https://github.com/maximilian-kruse/bayes-cep",
     "navigation_with_keys": False,
     "show_toc_level": 2,
     "footer_start": ["copyright"],

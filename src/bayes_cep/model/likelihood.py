@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from ls_bayesian.posterior import likelihood
+from numpy.typing import NDArray
 
 
 # ==================================================================================================
@@ -22,7 +23,6 @@ class LikelihoodSettings:
     observed vertex (homoscedastic, uncorrelated).
 
     Attributes:
-        num_vertices (int): Number of mesh vertices, i.e. the forward map's solution dimension.
         observed_vertex_indices (np.ndarray): Indices of the observed vertices, shape
             `(num_observations,)`. Each vertex may be observed at most once.
         data_vector (np.ndarray): Observed (noisy) activation times at those vertices, shape
@@ -30,20 +30,19 @@ class LikelihoodSettings:
         noise_variance (float): Variance $\\sigma^2$ of the i.i.d. Gaussian observation noise.
     """
 
-    num_vertices: int
-    observed_vertex_indices: np.ndarray[tuple[int], np.dtype[np.integer]]
-    data_vector: np.ndarray[tuple[int], np.dtype[np.float64]]
+    observed_vertex_indices: NDArray[np.integer]
+    data_vector: NDArray[np.float64]
     noise_variance: float
 
 
-# ==================================================================================================
 def build_activation_time_likelihood(
-    settings: LikelihoodSettings,
+    settings: LikelihoodSettings, num_vertices: int
 ) -> likelihood.GaussianLogLikelihood:
     """Build a `GaussianLogLikelihood` for sparse, homoscedastic point observations.
 
     Args:
         settings (LikelihoodSettings): Observation settings.
+        num_vertices (int): Number of mesh vertices, i.e. the forward map's solution dimension.
 
     Returns:
         likelihood.GaussianLogLikelihood: The assembled likelihood.
@@ -53,7 +52,7 @@ def build_activation_time_likelihood(
     )
     observation_settings = likelihood.VertexObservationSettings(
         data_vector=settings.data_vector,
-        num_vertices=settings.num_vertices,
+        num_vertices=num_vertices,
         observed_vertex_indices=settings.observed_vertex_indices,
         precision_values=precision_values,
     )

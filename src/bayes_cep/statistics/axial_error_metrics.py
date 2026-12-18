@@ -11,18 +11,19 @@ Constants:
 
 Functions:
     compute_axial_error_metrics: Scalar summary of the absolute axial error.
+    compute_empirical_cdf: Sorted values and the fraction of values up to each of them.
     compute_skill_score: Improvement of an error over the error of a baseline.
 """
 
 import numpy as np
+from numpy.typing import NDArray
 
 ERROR_PERCENTILES = (90, 95, 99)
 ERROR_THRESHOLDS_DEGREES = (5, 10, 20)
 
 
-# ==================================================================================================
 def compute_axial_error_metrics(
-    axial_difference: np.ndarray[tuple[int], np.dtype[np.float64]],
+    axial_difference: NDArray[np.float64],
 ) -> dict[str, float]:
     r"""Summarize an axial difference field by scalar metrics, angles in degrees.
 
@@ -57,7 +58,6 @@ def compute_axial_error_metrics(
     return metrics
 
 
-# --------------------------------------------------------------------------------------------------
 def compute_skill_score(error: float, baseline_error: float) -> float:
     r"""Compute $1 - \text{error}/\text{baseline error}$: one for no error, zero for no gain.
 
@@ -74,3 +74,24 @@ def compute_skill_score(error: float, baseline_error: float) -> float:
     if baseline_error <= 0.0:
         raise ValueError(f"The baseline error must be positive, got {baseline_error}.")
     return 1.0 - error / baseline_error
+
+
+def compute_empirical_cdf(
+    values: NDArray[np.float64],
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """The empirical cumulative distribution function of a sample.
+
+    For an error sample, the fraction at a given error is the share of simplices whose error is at
+    most that value; a curve that rises early is better.
+
+    Args:
+        values (np.ndarray): Sample, shape `(num_values,)`.
+
+    Returns:
+        tuple[np.ndarray, np.ndarray]: The sorted values and, for each of them, the fraction of the
+            sample that is at most that value (`1 / num_values` up to `1`), both of shape
+            `(num_values,)`.
+    """
+    sorted_values = np.sort(values)
+    fractions = np.arange(1, sorted_values.size + 1, dtype=np.float64) / sorted_values.size
+    return sorted_values, fractions

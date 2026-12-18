@@ -13,6 +13,7 @@ import pyvista as pv
 import scipy.sparse as sp
 from eikonax import corefunctions, derivator, linalg, loops, preprocessing, solver, tensorfield
 from ls_bayesian.posterior import interfaces
+from numpy.typing import NDArray
 
 from bayes_cep.mesh.interpolation import InterpolationStrategy
 from bayes_cep.mesh.topology import get_triangle_connectivity
@@ -24,7 +25,7 @@ from bayes_cep.model.fiber_tensor import FiberTensor, FiberTensorSettings
 class EikonalSolverSettings:
     """Settings for the eikonax forward solver, derivator, and anisotropic tensor field.
 
-    There are no defaults: the reference values are in `single_runs.reference`.
+    There are no defaults: the reference values are in `runs.shared.reference`.
 
     Attributes:
         initial_site_ind (int): Vertex index of the (single) pacing/activation site.
@@ -55,7 +56,7 @@ class _DerivativeCache:
     """Caches the eikonax derivative structures for the most recently used parameter vectors.
 
     Repeated gradient evaluations at exactly the same parameter vector (e.g. a gradient requested
-    twice by the caller, or many Jacobian products of a Newton-CG solve) reuse the adjoint system
+    twice by the caller, or Jacobian products of a Gauss-Newton product) reuse the adjoint system
     instead of assembling it again. A few entries are kept, least recently used first out, so a
     line search that evaluates gradients at trial points does not evict the structures of the
     iterate. The match is exact (`np.array_equal` on a private copy): a tolerance would let a nearby
@@ -108,7 +109,6 @@ class EikonalParameterToSolutionMap(interfaces.ParameterToSolutionMap):
     Hessian only needs the two first-order products).
     """
 
-    # ----------------------------------------------------------------------------------------------
     def __init__(
         self,
         pv_mesh: pv.UnstructuredGrid,
@@ -134,22 +134,35 @@ class EikonalParameterToSolutionMap(interfaces.ParameterToSolutionMap):
         self._vertex_to_simplex_matrix = interpolation_strategy.assemble_matrix(vertices, simplices)
         self._used_vertex_mask = self._find_used_vertices(self._vertex_to_simplex_matrix)
 
-        num_simplices = simplices.shape[0]
+        self._tensor_field = self._build_tensor_field(basis_vectors, settings)
+        self._solver = self._build_solver(vertices, simplices, settings)
+        self._derivator = derivator.PartialDerivator(self._solver)
+        self._cache = _DerivativeCache()
+
+    @staticmethod
+    def _build_tensor_field(
+        basis_vectors: np.ndarray[tuple[int, int, int], np.dtype[np.float64]],
+        settings: EikonalSolverSettings,
+    ) -> tensorfield.TensorField:
+        """The per-simplex fiber tensor field with the same conduction velocities everywhere."""
+        num_simplices = basis_vectors.shape[0]
         fiber_tensor_settings = FiberTensorSettings(
-            dimension=3,
             basis_vectors_one=basis_vectors[..., 0],
             basis_vectors_two=basis_vectors[..., 1],
             longitudinal_velocities=settings.longitudinal_velocity * np.ones(num_simplices),
             transversal_velocities=settings.transversal_velocity * np.ones(num_simplices),
         )
-        self._tensor_field = tensorfield.TensorField(
+        return tensorfield.TensorField(
             num_simplices=num_simplices,
             vector_to_simplices_map=tensorfield.LinearScalarMap(),
             simplex_tensor=FiberTensor(fiber_tensor_settings),
         )
 
-        mesh_data = preprocessing.MeshData(vertices, simplices)
-        initial_sites = preprocessing.InitialSites(inds=(settings.initial_site_ind,), values=(0,))
+    @staticmethod
+    def _build_solver(
+        vertices: np.ndarray, simplices: np.ndarray, settings: EikonalSolverSettings
+    ) -> solver.Solver:
+        """The eikonax solver with a single initial site and the configured update rule."""
         update_rule: corefunctions.AbstractUpdateRule = (
             corefunctions.SoftUpdateRule(
                 order=settings.softminmax_order, cutoff=settings.softminmax_cutoff
@@ -164,11 +177,12 @@ class EikonalParameterToSolutionMap(interfaces.ParameterToSolutionMap):
             max_value=settings.max_value,
             update_rule=update_rule,
         )
-        self._solver = solver.Solver(mesh_data, solver_data, initial_sites)
-        self._derivator = derivator.PartialDerivator(self._solver)
-        self._cache = _DerivativeCache()
+        return solver.Solver(
+            preprocessing.MeshData(vertices, simplices),
+            solver_data,
+            preprocessing.InitialSites(inds=(settings.initial_site_ind,), values=(0,)),
+        )
 
-    # ----------------------------------------------------------------------------------------------
     @property
     def used_vertex_mask(self) -> np.ndarray[tuple[int], np.dtype[np.bool_]]:
         """Vertices that enter the forward model, shape `(num_vertices,)`; a copy.
@@ -179,7 +193,6 @@ class EikonalParameterToSolutionMap(interfaces.ParameterToSolutionMap):
         """
         return self._used_vertex_mask.copy()
 
-    # ----------------------------------------------------------------------------------------------
     @staticmethod
     def _find_used_vertices(
         vertex_to_simplex_matrix: sp.coo_array,
@@ -193,11 +206,8 @@ class EikonalParameterToSolutionMap(interfaces.ParameterToSolutionMap):
         """
         return np.asarray(abs(vertex_to_simplex_matrix).sum(axis=0)).ravel() > 0.0
 
-    # ----------------------------------------------------------------------------------------------
     @override
-    def evaluate_forward(
-        self, parameter_vector: np.ndarray[tuple[int], np.dtype[np.float64]]
-    ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+    def evaluate_forward(self, parameter_vector: NDArray[np.float64]) -> NDArray[np.float64]:
         """Solve the eikonal equation for the activation-time field $u = F(m)$."""
         tensor_field_instance = self._tensor_field.assemble_field(
             self._vertex_to_simplex_matrix @ parameter_vector
@@ -205,14 +215,13 @@ class EikonalParameterToSolutionMap(interfaces.ParameterToSolutionMap):
         solution = self._solver.run(tensor_field_instance)
         return np.asarray(solution.values, dtype=np.float64)
 
-    # ----------------------------------------------------------------------------------------------
     @override
     def evaluate_gradient(
         self,
-        solution_vector: np.ndarray[tuple[int], np.dtype[np.float64]],
-        parameter_vector: np.ndarray[tuple[int], np.dtype[np.float64]],
-        adjoint_vector: np.ndarray[tuple[int], np.dtype[np.float64]],
-    ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+        solution_vector: NDArray[np.float64],
+        parameter_vector: NDArray[np.float64],
+        adjoint_vector: NDArray[np.float64],
+    ) -> NDArray[np.float64]:
         r"""Apply the transposed Jacobian $(\nabla_m F(m))^T v$ via eikonax's discrete adjoint."""
         derivative_solver, sparse_partial_parameter = self._get_derivative_structures(
             solution_vector, parameter_vector
@@ -220,14 +229,13 @@ class EikonalParameterToSolutionMap(interfaces.ParameterToSolutionMap):
         adjoint_solution = derivative_solver.solve_backward(adjoint_vector)
         return adjoint_solution.T @ sparse_partial_parameter @ self._vertex_to_simplex_matrix
 
-    # ----------------------------------------------------------------------------------------------
     @override
     def evaluate_jacobian_vector_product(
         self,
-        solution_vector: np.ndarray[tuple[int], np.dtype[np.float64]],
-        parameter_vector: np.ndarray[tuple[int], np.dtype[np.float64]],
-        direction_vector: np.ndarray[tuple[int], np.dtype[np.float64]],
-    ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+        solution_vector: NDArray[np.float64],
+        parameter_vector: NDArray[np.float64],
+        direction_vector: NDArray[np.float64],
+    ) -> NDArray[np.float64]:
         r"""Apply the Jacobian $\nabla_m F(m)\,\hat m = (I - G_u)^{-1} G_m S \hat m$.
 
         Here $S$ is the vertex-to-simplex matrix, $G_m$ the partial derivative of the eikonal
@@ -253,26 +261,24 @@ class EikonalParameterToSolutionMap(interfaces.ParameterToSolutionMap):
         )
         return np.asarray(derivative_solver.solve_forward(right_hand_side), dtype=np.float64)
 
-    # ----------------------------------------------------------------------------------------------
     @override
     def evaluate_hessian_vector_product(
         self,
-        solution_vector: np.ndarray[tuple[int], np.dtype[np.float64]],
-        parameter_vector: np.ndarray[tuple[int], np.dtype[np.float64]],
-        direction_vector: np.ndarray[tuple[int], np.dtype[np.float64]],
-        adjoint_vector: np.ndarray[tuple[int], np.dtype[np.float64]],
-        gradient_vector: np.ndarray[tuple[int], np.dtype[np.float64]],
-    ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+        solution_vector: NDArray[np.float64],
+        parameter_vector: NDArray[np.float64],
+        direction_vector: NDArray[np.float64],
+        adjoint_vector: NDArray[np.float64],
+        gradient_vector: NDArray[np.float64],
+    ) -> NDArray[np.float64]:
         """Not implemented: second-order terms are not needed for MAP or a Gauss-Newton Hessian."""
         raise NotImplementedError(
             "EikonalParameterToSolutionMap does not support Hessian-vector products."
         )
 
-    # ----------------------------------------------------------------------------------------------
     def _get_derivative_structures(
         self,
-        solution_vector: np.ndarray[tuple[int], np.dtype[np.float64]],
-        parameter_vector: np.ndarray[tuple[int], np.dtype[np.float64]],
+        solution_vector: NDArray[np.float64],
+        parameter_vector: NDArray[np.float64],
     ) -> tuple[derivator.DerivativeSolver, sp.coo_array]:
         """Build (or fetch cached) adjoint solver and parameter-Jacobian for `parameter_vector`."""
         cached = self._cache.get(parameter_vector)

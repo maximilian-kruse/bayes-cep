@@ -21,6 +21,7 @@ Functions:
 import numpy as np
 import pyvista as pv
 import scipy.sparse as sp
+from numpy.typing import NDArray
 from scipy.sparse.linalg import splu
 
 from bayes_cep.mesh.topology import get_triangle_connectivity
@@ -32,15 +33,12 @@ from bayes_cep.preprocessing.angle_field import (
 COTANGENT_DEGENERACY_TOLERANCE = 1e-12
 
 
-# ==================================================================================================
 def smooth_axial_angle_field(
     mesh: pv.UnstructuredGrid,
-    vertex_angles: np.ndarray[tuple[int], np.dtype[np.float64]],
+    vertex_angles: NDArray[np.float64],
     scale: float,
     num_steps: int = 8,
-) -> tuple[
-    np.ndarray[tuple[int], np.dtype[np.float64]], np.ndarray[tuple[int], np.dtype[np.float64]]
-]:
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     r"""Smooth a per-vertex axial angle field on a surface mesh.
 
     Args:
@@ -91,17 +89,16 @@ def smooth_axial_angle_field(
     return smoothed_angles, coherence
 
 
-# ==================================================================================================
 def smooth_fiber_field(
     mesh: pv.UnstructuredGrid,
-    fiber_field: np.ndarray[tuple[int, int], np.dtype[np.float64]],
+    fiber_field: NDArray[np.float64],
     basis_vectors: np.ndarray[tuple[int, int, int], np.dtype[np.float64]],
     scale: float,
     num_steps: int = 8,
 ) -> tuple[
-    np.ndarray[tuple[int, int], np.dtype[np.float64]],
-    np.ndarray[tuple[int], np.dtype[np.float64]],
-    np.ndarray[tuple[int], np.dtype[np.float64]],
+    NDArray[np.float64],
+    NDArray[np.float64],
+    NDArray[np.float64],
 ]:
     r"""Smooth a per-simplex fiber vector field of a surface mesh.
 
@@ -141,15 +138,14 @@ def smooth_fiber_field(
     return smoothed_fiber_field, vertex_angles, coherence
 
 
-# --------------------------------------------------------------------------------------------------
 def _assemble_corner_stencils(
-    vertex_coordinates: np.ndarray[tuple[int, int], np.dtype[np.float64]],
+    vertex_coordinates: NDArray[np.float64],
     connectivity: np.ndarray[tuple[int, int], np.dtype[np.integer]],
 ) -> tuple[
-    np.ndarray[tuple[int], np.dtype[np.integer]],
-    np.ndarray[tuple[int], np.dtype[np.integer]],
-    np.ndarray[tuple[int], np.dtype[np.float64]],
-    np.ndarray[tuple[int], np.dtype[np.float64]],
+    NDArray[np.integer],
+    NDArray[np.integer],
+    NDArray[np.float64],
+    NDArray[np.float64],
 ]:
     """Per triangle corner, the opposite edge and its cotangent weight, and the lumped mass.
 
@@ -193,11 +189,10 @@ def _assemble_corner_stencils(
     )
 
 
-# --------------------------------------------------------------------------------------------------
 def _assemble_stiffness_matrix(
-    first: np.ndarray[tuple[int], np.dtype[np.integer]],
-    second: np.ndarray[tuple[int], np.dtype[np.integer]],
-    edge_weights: np.ndarray[tuple[int], np.dtype[np.float64]],
+    first: NDArray[np.integer],
+    second: NDArray[np.integer],
+    edge_weights: NDArray[np.float64],
     num_vertices: int,
 ) -> sp.csr_array:
     """Assemble the stiffness matrix (positive semidefinite for positive weights) from the weights
@@ -214,11 +209,10 @@ def _assemble_stiffness_matrix(
     ).tocsr()
 
 
-# --------------------------------------------------------------------------------------------------
 def _assemble_stiffness_and_lumped_mass(
-    vertex_coordinates: np.ndarray[tuple[int, int], np.dtype[np.float64]],
+    vertex_coordinates: NDArray[np.float64],
     connectivity: np.ndarray[tuple[int, int], np.dtype[np.integer]],
-) -> tuple[sp.csr_array, np.ndarray[tuple[int], np.dtype[np.float64]]]:
+) -> tuple[sp.csr_array, NDArray[np.float64]]:
     """Assemble the cotangent stiffness matrix and the lumped (vertex area) mass vector.
 
     Args:

@@ -1,0 +1,32 @@
+repos:
+  - repo: meta
+    hooks:
+      - id: check-hooks-apply
+      - id: check-useless-excludes
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-added-large-files
+        args: [--maxkb=25000]  # the preprocessed patient data in data/ is tracked
+      - id: check-json
+      - id: check-merge-conflict
+      - id: check-toml
+      - id: check-yaml
+      - id: end-of-file-fixer
+        exclude: ^(pixi\.lock|.*\.(msh|ipynb|vtu))$
+      - id: trailing-whitespace
+        exclude: ^(pixi\.lock|.*\.(msh|ipynb|vtu))$
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.7
+    hooks:
+      - id: ruff-check
+        files: ^(src|runs|scripts|notebooks)/
+      - id: ruff-format
+        files: ^(src|runs|scripts|notebooks)/
+
+  - repo: https://github.com/abravalheri/validate-pyproject
+    rev: v0.27
+    hooks:
+      - id: validate-pyproject

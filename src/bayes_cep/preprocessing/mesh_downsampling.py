@@ -18,6 +18,7 @@ from numbers import Real
 import fast_simplification
 import numpy as np
 import pyvista as pv
+from numpy.typing import NDArray
 from scipy.spatial import cKDTree
 
 from bayes_cep.preprocessing.tag_repair import TAG_ARRAY_NAME
@@ -45,9 +46,8 @@ class _CellCorrespondence:
 
     owning_coarse_cell: np.ndarray[tuple[int], np.dtype[np.int64]]
     nearest_fine_cell: np.ndarray[tuple[int], np.dtype[np.int64]]
-    fine_areas: np.ndarray[tuple[int], np.dtype[np.float64]]
+    fine_areas: NDArray[np.float64]
 
-    # ----------------------------------------------------------------------------------------------
     @classmethod
     def build(cls, fine_mesh: pv.PolyData, coarse_mesh: pv.PolyData) -> _CellCorrespondence:
         """Find the correspondence of two meshes in the same coordinates."""
@@ -59,7 +59,6 @@ class _CellCorrespondence:
         return cls(owning_coarse_cell, nearest_fine_cell, np.asarray(fine_areas))
 
 
-# ==================================================================================================
 def downsample_tagged_mesh(
     mesh: pv.PolyData,
     decimation_factor: Real,
@@ -120,10 +119,9 @@ def downsample_tagged_mesh(
     return coarse_mesh
 
 
-# ==================================================================================================
 def _transfer_tags(
     fine_mesh: pv.PolyData, num_coarse_cells: int, correspondence: _CellCorrespondence
-) -> np.ndarray[tuple[int], np.dtype[np.integer]]:
+) -> NDArray[np.integer]:
     """Transfer the tags by the area-weighted majority vote of the fine cells of a coarse cell.
 
     A coarse cell without fine cells takes the tag of the nearest fine cell. Ties go to the
@@ -150,10 +148,9 @@ def _transfer_tags(
     return coarse_tags
 
 
-# ==================================================================================================
 def _transfer_fibers(
     fine_mesh: pv.PolyData, coarse_mesh: pv.PolyData, correspondence: _CellCorrespondence
-) -> np.ndarray[tuple[int, int], np.dtype[np.float64]]:
+) -> NDArray[np.float64]:
     r"""Transfer the fibers of the fine cells to the coarse cells by the structure tensor.
 
     A fiber is axial, $f \sim -f$, so averaging the vectors cancels where the sign of the field

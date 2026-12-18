@@ -6,7 +6,6 @@ Classes:
     PriorSampleInitialGuess: Start at the prior mean plus a (scaled) draw from the prior, with the
         strategy's own seed.
     FileInitialGuess: Start at a state stored in a `.npy` file, e.g. another run's estimate.
-    ChainStateInitialGuess: Start at a state of a stored MCMC chain, e.g. the last one.
 """
 
 from abc import ABC, abstractmethod
@@ -15,8 +14,27 @@ from pathlib import Path
 from typing import override
 
 import numpy as np
-from ls_bayesian.mcmc.storage import ZarrStorage
 from ls_bayesian.posterior.interfaces import GaussianPrior
+from numpy.typing import NDArray
+
+
+def check_state_shape(state: np.ndarray, prior: GaussianPrior, source: Path) -> NDArray[np.float64]:
+    """Return `state` if it has the shape of the prior mean.
+
+    Args:
+        state (np.ndarray): A state read from `source`.
+        prior (GaussianPrior): The prior whose mean gives the expected shape.
+        source (Path): The file the state was read from, named in the error.
+
+    Raises:
+        ValueError: If the shape differs.
+    """
+    if state.shape != prior.mean_vector.shape:
+        raise ValueError(
+            f"The state in {source} has shape {state.shape}, but the prior mean has shape "
+            f"{prior.mean_vector.shape}."
+        )
+    return state
 
 
 # ==================================================================================================
@@ -27,9 +45,8 @@ class InitialGuessStrategy(ABC):
         build: Produce the initial guess.
     """
 
-    # ----------------------------------------------------------------------------------------------
     @abstractmethod
-    def build(self, prior: GaussianPrior) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+    def build(self, prior: GaussianPrior) -> NDArray[np.float64]:
         """Produce the initial guess, shape `(prior.random_vector_size,)` in vertex space.
 
         Args:
@@ -48,9 +65,8 @@ class InitialGuessStrategy(ABC):
 class PriorMeanInitialGuess(InitialGuessStrategy):
     """Start at the prior mean."""
 
-    # ----------------------------------------------------------------------------------------------
     @override
-    def build(self, prior: GaussianPrior) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+    def build(self, prior: GaussianPrior) -> NDArray[np.float64]:
         return np.array(prior.mean_vector, dtype=np.float64)
 
 
@@ -78,9 +94,8 @@ class PriorSampleInitialGuess(InitialGuessStrategy):
         if not 0.0 < self.scale <= 1.0:
             raise ValueError(f"scale must be in (0, 1], got {self.scale}.")
 
-    # ----------------------------------------------------------------------------------------------
     @override
-    def build(self, prior: GaussianPrior) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+    def build(self, prior: GaussianPrior) -> NDArray[np.float64]:
         random_vector = np.random.default_rng(self.seed).normal(size=prior.random_vector_size)
         return prior.mean_vector + self.scale * prior.apply_covariance_factorization(random_vector)
 
@@ -96,49 +111,6 @@ class FileInitialGuess(InitialGuessStrategy):
 
     path: Path
 
-    # ----------------------------------------------------------------------------------------------
     @override
-    def build(self, prior: GaussianPrior) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
-        initial_guess = np.load(self.path)
-        if initial_guess.shape != prior.mean_vector.shape:
-            raise ValueError(
-                f"The initial guess in {self.path} has shape {initial_guess.shape}, but the "
-                f"prior mean has shape {prior.mean_vector.shape}."
-            )
-        return initial_guess
-
-
-# ==================================================================================================
-@dataclass(frozen=True)
-class ChainStateInitialGuess(InitialGuessStrategy):
-    """Start at a state of a stored MCMC chain, e.g. the last state of a finished run.
-
-    A state of a chain of the same posterior is in its typical set, unlike the MAP estimate or the
-    mean of the chain (in the many dimensions of the posterior the potential of a typical state is
-    far above those of both), so a chain started there needs little burn-in.
-
-    Attributes:
-        chain_path (Path): The Zarr store (`samples.zarr`) of a finished MCMC run.
-        index (int): Index of the sample; a negative index counts from the end of the chain, so
-            `-1` is the last state.
-    """
-
-    chain_path: Path
-    index: int
-
-    # ----------------------------------------------------------------------------------------------
-    @override
-    def build(self, prior: GaussianPrior) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
-        chain = ZarrStorage.open_samples(self.chain_path)
-        num_samples = chain.shape[0]
-        if not -num_samples <= self.index < num_samples:
-            raise ValueError(
-                f"The chain in {self.chain_path} has {num_samples} samples, no sample {self.index}."
-            )
-        state = np.asarray(chain[self.index % num_samples], dtype=np.float64)
-        if state.shape != prior.mean_vector.shape:
-            raise ValueError(
-                f"The state in {self.chain_path} has shape {state.shape}, but the prior mean has "
-                f"shape {prior.mean_vector.shape}."
-            )
-        return state
+    def build(self, prior: GaussianPrior) -> NDArray[np.float64]:
+        return check_state_shape(np.load(self.path), prior, self.path)

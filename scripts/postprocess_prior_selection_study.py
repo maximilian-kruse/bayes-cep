@@ -1,6 +1,6 @@
 """Summarize a prior selection study: which (kappa, tau) is best, with and without the truth.
 
-Reads `<study>/summary/run_table.parquet` (written by `bcep-study collect`) of a MAP study over a
+Reads `<study>/summary/run_table.csv` (written by `bcep-study collect`) of a MAP study over a
 (kappa, tau) grid and, optionally, of the Laplace study of its MAP estimates and of the
 cross-validation study (held-out MAP runs over the same grid and data sets), and writes:
 
@@ -28,15 +28,19 @@ With `--cv-study-dir`, into `<cv study>/summary/` (the choice without the truth,
   `-mean negative log predictive density` of the held-out observations averaged over the folds
   (pairs that miss a fold are left out).
 
-All runs in the state `done` are used, converged or not. The pairs found are printed, with the true
+All runs in the state `done` are used, converged or not. Every study must sweep
+`problem.data_dir` (over the results directories of the preprocessing runs), `problem.prior.kappa`
+and `problem.prior.tau`. The pairs found are printed, with the true
 pair for synthetic ground truths.
 
-Usage: python scripts/postprocess_prior_selection_study.py MAP_STUDY_DIR
+Usage: pixi run python scripts/postprocess_prior_selection_study.py MAP_STUDY_DIR
            [--laplace-study-dir DIR] [--cv-study-dir DIR] [--data-root DIR]
 
-The configurations of a study that ran on a cluster name directories there. `--data-root` is a
-directory holding the preprocessing runs (`<run id>/results`), used when a data directory does not
-exist, to read the configuration of the preprocessing run.
+The true (kappa, tau) of a synthetic ground truth is read from the `.json` description next to the
+ground-truth file (written by `notebooks/synthetic_ground_truth.ipynb`); without one, the data set
+counts as a patient field. The configurations of a study that ran on a cluster name directories
+there. `--data-root` is a directory holding the preprocessing runs (`<run id>/results`), used when
+a data directory does not exist, to read the configuration of the preprocessing run.
 """
 
 import argparse
@@ -46,10 +50,12 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from pystuds.directories import CONFIG_RECORD, StudyDirectory
 
 from bayes_cep.prior_calibration.selection import compute_laplace_log_evidence, validate_selection
-from bayes_cep.run.directories import CONFIG_RECORD, StudyDirectory
-from bayes_cep.visualization.summary_plots import plot_parameter_heatmap
+from bayes_cep.visualization.heatmap_plots import TablePanel
+from bayes_cep.visualization.panel_plots import plot_panels
+from runs.shared.project import PROJECT
 
 KAPPA = "problem.prior.kappa"
 TAU = "problem.prior.tau"
@@ -78,12 +84,13 @@ class DataSetInfo:
     num_observations: int | None
 
 
-# ==================================================================================================
 def main() -> None:
     """Write the summaries of the study given on the command line."""
     arguments = _parse_arguments()
     map_study = StudyDirectory(arguments.map_study_dir)
-    runs = _keep_best_start(_read_done_runs(map_study))
+    runs = _keep_best_start(
+        _read_done_runs(map_study, {DATA_DIR, KAPPA, TAU, "loss_final", "skill_score"})
+    )
     infos = {
         data_dir: _describe_data_set(Path(str(data_dir)), arguments.data_root)
         for data_dir in runs[DATA_DIR].unique()
@@ -114,7 +121,6 @@ def main() -> None:
         _write_cross_validation(runs, cv_study, true_pairs)
 
 
-# --------------------------------------------------------------------------------------------------
 def _parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("map_study_dir", type=Path, help="The directory of the MAP study.")
@@ -139,17 +145,21 @@ def _parse_arguments() -> argparse.Namespace:
     return parser.parse_args()
 
 
-# --------------------------------------------------------------------------------------------------
-def _read_done_runs(study: StudyDirectory) -> pd.DataFrame:
-    """The runs of a study in the state done, from its run table."""
-    table = pd.read_parquet(study.summary_dir / "run_table.parquet")
+def _read_done_runs(study: StudyDirectory, required_columns: set[str]) -> pd.DataFrame:
+    """The runs of a study in the state done, from its run table, which must have the columns."""
+    table = pd.read_csv(study.summary_dir / "run_table.csv")
     done = table[table["state"] == "done"].copy()
     if done.empty:
         raise SystemExit(f"The study {study.path} has no run in the state done.")
+    missing = required_columns - set(done.columns)
+    if missing:
+        raise SystemExit(
+            f"The study {study.path} needs the columns {sorted(missing)} "
+            "(swept parameters or metrics)."
+        )
     return done
 
 
-# --------------------------------------------------------------------------------------------------
 def _keep_best_start(runs: pd.DataFrame) -> pd.DataFrame:
     """One run per (data set, kappa, tau): the one with the lowest final loss.
 
@@ -166,9 +176,9 @@ def _keep_best_start(runs: pd.DataFrame) -> pd.DataFrame:
     return best.sort_index()
 
 
-# --------------------------------------------------------------------------------------------------
 def _describe_data_set(data_dir: Path, data_root: Path | None) -> DataSetInfo:
     """Name the ground truth and the data set of a data directory from its preprocessing run."""
+    data_dir = PROJECT.resolve_path(data_dir)
     if not data_dir.exists() and data_root is not None:
         data_dir = data_root / data_dir.parent.name / data_dir.name
     config_path = data_dir.parent / CONFIG_RECORD
@@ -178,7 +188,10 @@ def _describe_data_set(data_dir: Path, data_root: Path | None) -> DataSetInfo:
     observations = config["observations"]
     num_observations = int(observations["num_observations"])
     label = f"n{num_observations}_seed{observations['seed']}"
-    truth = config["ground_truth"].get("prior")
+    description_path = PROJECT.resolve_path(Path(config["ground_truth_path"])).with_suffix(".json")
+    truth = (
+        json.loads(description_path.read_text()).get("prior") if description_path.exists() else None
+    )
     if truth is None:
         return DataSetInfo("patient_field", label, None, num_observations)
     pair = (float(truth["kappa"]), float(truth["tau"]))
@@ -190,7 +203,22 @@ def _describe_data_set(data_dir: Path, data_root: Path | None) -> DataSetInfo:
     )
 
 
-# --------------------------------------------------------------------------------------------------
+def _plot_grid(
+    values: np.ndarray, taus: list[float], kappas: list[float], label: str, path: Path, title: str
+) -> None:
+    """Write a table-like heatmap of `values` over kappa (columns) and tau (rows)."""
+    table_panel = TablePanel(
+        values,
+        np.asarray(kappas, dtype=np.float64),
+        np.asarray(taus, dtype=np.float64),
+        title=title,
+        x_label="kappa",
+        y_label="tau",
+        color_label=label,
+    )
+    plot_panels([table_panel], path)
+
+
 def _grid(frame: pd.DataFrame, column: str) -> tuple[list[float], list[float], np.ndarray]:
     """The values of `column` of runs with distinct (kappa, tau) on the grid of the parameters.
 
@@ -206,7 +234,6 @@ def _grid(frame: pd.DataFrame, column: str) -> tuple[list[float], list[float], n
     return taus, kappas, values
 
 
-# --------------------------------------------------------------------------------------------------
 def _average_over_data_sets(frame: pd.DataFrame, column: str) -> pd.DataFrame:
     """Mean and standard deviation of `column` over the data sets per (kappa, tau), only for pairs
     that have a finite value in every data set of the frame."""
@@ -218,7 +245,6 @@ def _average_over_data_sets(frame: pd.DataFrame, column: str) -> pd.DataFrame:
     return complete.reset_index()
 
 
-# --------------------------------------------------------------------------------------------------
 def _write_known_truth(
     runs: pd.DataFrame, study: StudyDirectory, true_pairs: dict[str, tuple[float, float] | None]
 ) -> None:
@@ -238,22 +264,19 @@ def _write_known_truth(
             ("mean_error_mean_deg", "mean axial error [deg]", "mean_error"),
         ):
             taus, kappas, values = _grid(table, column)
-            plot_parameter_heatmap(
+            _plot_grid(
                 values,
                 taus,
                 kappas,
-                "tau",
-                "kappa",
                 label,
                 study.summary_dir / f"heatmap_{group}_{name}.pdf",
-                title=f"{group}, {group_runs[DATA_SET].nunique()} data sets",
+                f"{group}, {group_runs[DATA_SET].nunique()} data sets",
             )
         _print_best(group, table, "mean_skill", "mean skill", true_pairs[group])
     pd.concat(rows).to_csv(study.summary_dir / "prior_selection_known_truth.csv", index=False)
     print(f"Wrote the known truth summary into {study.summary_dir}")
 
 
-# --------------------------------------------------------------------------------------------------
 def _print_best(
     group: str,
     table: pd.DataFrame,
@@ -270,27 +293,30 @@ def _print_best(
     print(f"{group}: kappa {best[KAPPA]:g}, tau {best[TAU]:g}, {name} {best[column]:.3f}{suffix}")
 
 
-# --------------------------------------------------------------------------------------------------
 def _write_evidence(
     map_runs: pd.DataFrame,
     study: StudyDirectory,
     true_pairs: dict[str, tuple[float, float] | None],
 ) -> None:
     """Form the log evidence of every MAP run from its Laplace run and select by it."""
-    laplace = _read_done_runs(study)
+    laplace = _read_done_runs(study, {"map_estimate_path", "log_determinant_ratio"})
     # The Laplace run names the MAP estimate it started at: <map study>/runs/<run id>/results/...
     laplace["map_run_id"] = laplace["map_estimate_path"].map(
         lambda path: Path(path).parent.parent.name
     )
+    laplace["num_eigenvalues"] = [
+        study.run_directory(run_id).read_config()["laplace"]["num_eigenvalues"]
+        for run_id in laplace["run_id"]
+    ]
     scored = map_runs.merge(
-        laplace[["map_run_id", "log_determinant_ratio", "laplace.num_eigenvalues"]],
+        laplace[["map_run_id", "log_determinant_ratio", "num_eigenvalues"]],
         left_on="run_id",
         right_on="map_run_id",
         how="inner",
     )
     if scored.empty:
         raise SystemExit("No Laplace run belongs to a finished run of the MAP study.")
-    too_small = scored["laplace.num_eigenvalues"] < scored["num_observations"]
+    too_small = scored["num_eigenvalues"] < scored["num_observations"]
     if too_small.any():
         print(
             f"WARNING: {int(too_small.sum())} Laplace runs keep fewer eigenpairs than there are "
@@ -307,14 +333,13 @@ def _write_evidence(
     )
 
 
-# --------------------------------------------------------------------------------------------------
 def _write_cross_validation(
     map_runs: pd.DataFrame,
     study: StudyDirectory,
     true_pairs: dict[str, tuple[float, float] | None],
 ) -> None:
     """Average the held-out score of every pair over the folds and select by it."""
-    folds = _read_done_runs(study)
+    folds = _read_done_runs(study, {DATA_DIR, KAPPA, TAU, "heldout_negative_log_predictive"})
     keys = [DATA_DIR, KAPPA, TAU]
     per_pair = folds.groupby(keys).agg(
         mean_negative_log_predictive=("heldout_negative_log_predictive", "mean"),
@@ -336,7 +361,6 @@ def _write_cross_validation(
     )
 
 
-# --------------------------------------------------------------------------------------------------
 @dataclass(frozen=True)
 class Selection:
     """A way to select the prior parameters without the truth.
@@ -352,7 +376,6 @@ class Selection:
     print_label: str
 
 
-# --------------------------------------------------------------------------------------------------
 def _write_selection(
     scored: pd.DataFrame,
     study: StudyDirectory,
@@ -385,15 +408,13 @@ def _write_selection(
         table.insert(0, GROUP, group)
         averaged.append(table)
         taus, kappas, values = _grid(table, mean_column)
-        plot_parameter_heatmap(
+        _plot_grid(
             values,
             taus,
             kappas,
-            "tau",
-            "kappa",
             f"mean {selection.score_label} relative to the best pair",
             study.summary_dir / f"heatmap_{group}_mean_{selection.name}.pdf",
-            title=f"{group}, {group_runs[DATA_SET].nunique()} data sets",
+            f"{group}, {group_runs[DATA_SET].nunique()} data sets",
         )
         _print_best(group, table, mean_column, selection.print_label, true_pairs[group])
         for data_set, data_runs in group_runs.groupby(DATA_SET):
@@ -415,7 +436,6 @@ def _write_selection(
     print(validation.to_string(index=False, float_format=lambda value: f"{value:.3g}"))
 
 
-# --------------------------------------------------------------------------------------------------
 def _validate_data_set(group: str, data_set: str, runs: pd.DataFrame) -> dict[str, object] | None:
     """Check the choice by the score against the choice by the skill for one data set.
 

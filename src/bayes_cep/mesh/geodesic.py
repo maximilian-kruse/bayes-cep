@@ -12,14 +12,14 @@ Functions:
 
 import numpy as np
 import scipy.sparse as sp
+from numpy.typing import NDArray
 from scipy.sparse.csgraph import dijkstra
 
 from bayes_cep.mesh.topology import find_unique_edges
 
 
-# ==================================================================================================
 def assemble_edge_length_graph(
-    vertex_coordinates: np.ndarray[tuple[int, int], np.dtype[np.float64]],
+    vertex_coordinates: NDArray[np.float64],
     connectivity: np.ndarray[tuple[int, int], np.dtype[np.integer]],
 ) -> sp.csr_array:
     """Assemble the sparse symmetric graph of mesh edges, weighted by edge length.
@@ -43,9 +43,8 @@ def assemble_edge_length_graph(
     )
 
 
-# --------------------------------------------------------------------------------------------------
 def assemble_centroid_edge_length_graph(
-    vertex_coordinates: np.ndarray[tuple[int, int], np.dtype[np.float64]],
+    vertex_coordinates: NDArray[np.float64],
     connectivity: np.ndarray[tuple[int, int], np.dtype[np.integer]],
 ) -> sp.csr_array:
     """Assemble the edge-length graph extended by one node per triangle centroid.
@@ -110,10 +109,9 @@ def assemble_centroid_edge_length_graph(
     return sp.csr_array(padded_vertex_graph + extension + extension.T)
 
 
-# --------------------------------------------------------------------------------------------------
 def compute_graph_distances(
     graph: sp.csr_array,
-    source_vertices: np.ndarray[tuple[int], np.dtype[np.integer]],
+    source_vertices: NDArray[np.integer],
     max_distance: float = np.inf,
     min_over_sources: bool = False,
 ) -> np.ndarray[tuple[int, ...], np.dtype[np.float64]]:

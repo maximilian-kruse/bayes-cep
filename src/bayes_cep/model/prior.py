@@ -16,6 +16,7 @@ import numpy as np
 from ls_bayesian.common.logging import BaseLogger
 from ls_bayesian.posterior import interfaces
 from ls_bayesian.spde_prior import builder, spde_prior, strategies
+from numpy.typing import NDArray
 
 
 # ==================================================================================================
@@ -23,7 +24,7 @@ from ls_bayesian.spde_prior import builder, spde_prior, strategies
 class PriorParameters:
     r"""Bilaplacian SPDE parameters of the fiber-angle field.
 
-    There are no defaults: the reference values are in `single_runs.reference`.
+    There are no defaults: the reference values are in `runs.shared.reference`.
 
     Attributes:
         kappa (float): SPDE parameter $\kappa > 0$, controlling correlation length.
@@ -45,75 +46,60 @@ class FiberAnglePrior(interfaces.GaussianPrior):
     other); this adapter makes the connection explicit for use in this package, by delegation.
     """
 
-    # ----------------------------------------------------------------------------------------------
     def __init__(self, prior: spde_prior.SPDEPrior) -> None:
         """Wrap an already-built `SPDEPrior`."""
         self._prior = prior
 
-    # ----------------------------------------------------------------------------------------------
     @property
     @override
     def random_vector_size(self) -> int:
         return self._prior.random_vector_size
 
-    # ----------------------------------------------------------------------------------------------
     @property
     @override
-    def mean_vector(self) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+    def mean_vector(self) -> NDArray[np.float64]:
         return self._prior.mean_vector
 
-    # ----------------------------------------------------------------------------------------------
     @override
-    def evaluate_cost(
-        self, parameter_vector: np.ndarray[tuple[int], np.dtype[np.float64]]
-    ) -> float:
+    def evaluate_cost(self, parameter_vector: NDArray[np.float64]) -> float:
         return self._prior.evaluate_cost(parameter_vector)
 
-    # ----------------------------------------------------------------------------------------------
     @override
-    def evaluate_gradient(
-        self, parameter_vector: np.ndarray[tuple[int], np.dtype[np.float64]]
-    ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+    def evaluate_gradient(self, parameter_vector: NDArray[np.float64]) -> NDArray[np.float64]:
         return self._prior.evaluate_gradient(parameter_vector)
 
-    # ----------------------------------------------------------------------------------------------
     @override
     def evaluate_hessian_vector_product(
-        self, direction_vector: np.ndarray[tuple[int], np.dtype[np.float64]]
-    ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+        self, direction_vector: NDArray[np.float64]
+    ) -> NDArray[np.float64]:
         return self._prior.evaluate_hessian_vector_product(direction_vector)
 
-    # ----------------------------------------------------------------------------------------------
     @override
-    def generate_sample(self) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+    def generate_sample(self) -> NDArray[np.float64]:
         return self._prior.generate_sample()
 
-    # ----------------------------------------------------------------------------------------------
     @override
     def apply_covariance_operator(
-        self, parameter_vector: np.ndarray[tuple[int], np.dtype[np.float64]]
-    ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+        self, parameter_vector: NDArray[np.float64]
+    ) -> NDArray[np.float64]:
         return self._prior.apply_covariance_operator(parameter_vector)
 
-    # ----------------------------------------------------------------------------------------------
     @override
     def apply_covariance_factorization(
-        self, random_vector: np.ndarray[tuple[int], np.dtype[np.float64]]
-    ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+        self, random_vector: NDArray[np.float64]
+    ) -> NDArray[np.float64]:
         return self._prior.apply_covariance_factorization(random_vector)
 
-    # ----------------------------------------------------------------------------------------------
     @override
     def apply_precision_operator(
-        self, parameter_vector: np.ndarray[tuple[int], np.dtype[np.float64]]
-    ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+        self, parameter_vector: NDArray[np.float64]
+    ) -> NDArray[np.float64]:
         return self._prior.apply_precision_operator(parameter_vector)
 
 
-# ==================================================================================================
 def build_fiber_angle_prior(
     dlx_mesh: dlx.mesh.Mesh,
-    mean_vector: np.ndarray[tuple[int], np.dtype[np.float64]],
+    mean_vector: NDArray[np.float64],
     parameters: PriorParameters,
     logger: BaseLogger | None = None,
 ) -> FiberAnglePrior:

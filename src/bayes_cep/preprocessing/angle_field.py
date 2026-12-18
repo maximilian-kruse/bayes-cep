@@ -11,6 +11,7 @@ Functions:
 import numpy as np
 import pyvista as pv
 import scipy.sparse as sp
+from numpy.typing import NDArray
 
 from bayes_cep.mesh.topology import get_triangle_connectivity
 from bayes_cep.statistics.axial_statistics import shift_angles_to_minimize_axial_variance
@@ -19,11 +20,10 @@ from bayes_cep.statistics.axial_statistics import shift_angles_to_minimize_axial
 NORMAL_FIBER_TOLERANCE = 1e-6
 
 
-# ==================================================================================================
 def project_fibers_onto_tangent_planes(
     mesh: pv.UnstructuredGrid | pv.PolyData,
-    fiber_vectors: np.ndarray[tuple[int, int], np.dtype[np.float64]],
-) -> np.ndarray[tuple[int, int], np.dtype[np.float64]]:
+    fiber_vectors: NDArray[np.float64],
+) -> NDArray[np.float64]:
     """Make the fibers tangent to the surface: remove the normal component, normalize.
 
     Args:
@@ -56,12 +56,11 @@ def project_fibers_onto_tangent_planes(
     return tangent_fibers / lengths[:, None]
 
 
-# ==================================================================================================
 def compute_angle_from_fiber_vectors(
-    fiber_vectors: np.ndarray[tuple[int, int], np.dtype[np.float64]],
-    basis_vector_one: np.ndarray[tuple[int, int], np.dtype[np.float64]],
-    basis_vector_two: np.ndarray[tuple[int, int], np.dtype[np.float64]],
-) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+    fiber_vectors: NDArray[np.float64],
+    basis_vector_one: NDArray[np.float64],
+    basis_vector_two: NDArray[np.float64],
+) -> NDArray[np.float64]:
     r"""Compute the per-simplex fiber angle $\theta$ from 3D fiber vectors.
 
     Inverse of the convention [`FiberTensor`][bayes_cep.model.fiber_tensor.FiberTensor] uses to
@@ -85,11 +84,10 @@ def compute_angle_from_fiber_vectors(
     return angle
 
 
-# --------------------------------------------------------------------------------------------------
 def interpolate_simplex_field_to_vertices(
     mesh: pv.UnstructuredGrid,
-    simplex_angles: np.ndarray[tuple[int], np.dtype[np.float64]],
-) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+    simplex_angles: NDArray[np.float64],
+) -> NDArray[np.float64]:
     r"""Area-weight-interpolate a per-simplex axial angle field onto mesh vertices.
 
     Each vertex value is the area-weighted axial (mod-$\pi$) mean of its incident triangles'
@@ -125,12 +123,11 @@ def interpolate_simplex_field_to_vertices(
     return np.angle(vertex_mean_resultant) / 2
 
 
-# --------------------------------------------------------------------------------------------------
 def build_angle_field_from_fiber_field(
     mesh: pv.UnstructuredGrid,
-    fiber_field: np.ndarray[tuple[int, int], np.dtype[np.float64]],
+    fiber_field: NDArray[np.float64],
     basis_vectors: np.ndarray[tuple[int, int, int], np.dtype[np.float64]],
-) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+) -> NDArray[np.float64]:
     r"""Build the per-vertex fiber-angle field from one patient's raw data.
 
     Converts per-simplex fiber vectors to angles, area-weight-interpolates them to vertices, then

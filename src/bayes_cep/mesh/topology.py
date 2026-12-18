@@ -8,9 +8,9 @@ Functions:
 
 import numpy as np
 import pyvista as pv
+from numpy.typing import NDArray
 
 
-# ==================================================================================================
 def get_triangle_connectivity(
     pv_mesh: pv.UnstructuredGrid | pv.PolyData,
 ) -> np.ndarray[tuple[int, int], np.dtype[np.integer]]:
@@ -30,12 +30,9 @@ def get_triangle_connectivity(
     return pv_mesh.cells.reshape(-1, 4)[:, 1:]
 
 
-# --------------------------------------------------------------------------------------------------
 def find_unique_edges(
     connectivity: np.ndarray[tuple[int, int], np.dtype[np.integer]],
-) -> tuple[
-    np.ndarray[tuple[int, int], np.dtype[np.integer]], np.ndarray[tuple[int], np.dtype[np.integer]]
-]:
+) -> tuple[np.ndarray[tuple[int, int], np.dtype[np.integer]], NDArray[np.integer]]:
     """Find the unique undirected edges of a triangular mesh and how often each occurs.
 
     Args:
@@ -53,10 +50,9 @@ def find_unique_edges(
     return unique_edges, counts
 
 
-# --------------------------------------------------------------------------------------------------
 def find_boundary_vertices(
     connectivity: np.ndarray[tuple[int, int], np.dtype[np.integer]],
-) -> np.ndarray[tuple[int], np.dtype[np.integer]]:
+) -> NDArray[np.integer]:
     """Find the vertices on the mesh boundary, i.e. on an edge shared by only one triangle.
 
     Args:

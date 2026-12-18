@@ -19,8 +19,9 @@ import numpy as np
 from ls_bayesian.lowrank.eigensolvers import GeneralizedEigenpairs, GeneralizedEigensolver
 from ls_bayesian.lowrank.gaussian import LowRankGaussian
 from ls_bayesian.posterior.posterior import LogPosterior
+from numpy.typing import NDArray
 
-from bayes_cep.laplace.reference_covariance import PriorReferenceCovariance
+from bayes_cep.model.prior_view import PriorGaussianView
 
 
 # ==================================================================================================
@@ -28,7 +29,7 @@ from bayes_cep.laplace.reference_covariance import PriorReferenceCovariance
 class LaplaceSettings:
     """Settings for `LaplaceBuilder`.
 
-    There are no defaults: the reference values are in `single_runs.reference`.
+    There are no defaults: the reference values are in `runs.shared.reference`.
 
     Attributes:
         eigensolver (GeneralizedEigensolver): Solver of the generalized eigenproblem of the misfit
@@ -75,22 +76,18 @@ class LaplaceBuilder:
         build: Evaluate the Gauss-Newton Hessian at the estimate and compute its eigenpairs.
     """
 
-    # ----------------------------------------------------------------------------------------------
     def __init__(self, settings: LaplaceSettings, log_posterior: LogPosterior) -> None:
         """Store the settings and the posterior.
 
         Args:
             settings (LaplaceSettings): Eigensolver and rank.
             log_posterior (LogPosterior): Posterior to approximate, e.g. from
-                `PosteriorBuilder.build`; its `prior` is the reference of the approximation.
+                `build_log_posterior`; its `prior` is the reference of the approximation.
         """
         self._settings = settings
         self._log_posterior = log_posterior
 
-    # ----------------------------------------------------------------------------------------------
-    def build(
-        self, map_estimate: np.ndarray[tuple[int], np.dtype[np.float64]]
-    ) -> LaplaceApproximation:
+    def build(self, map_estimate: NDArray[np.float64]) -> LaplaceApproximation:
         """Evaluate the Gauss-Newton Hessian at `map_estimate` and compute its eigenpairs.
 
         Args:
@@ -113,8 +110,8 @@ class LaplaceBuilder:
         map_estimate = np.asarray(map_estimate, dtype=np.float64)
 
         def apply_misfit_hessian(
-            direction_vector: np.ndarray[tuple[int], np.dtype[np.float64]],
-        ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+            direction_vector: NDArray[np.float64],
+        ) -> NDArray[np.float64]:
             return self._log_posterior.evaluate_gauss_newton_hessian_vector_product(
                 map_estimate, np.asarray(direction_vector, dtype=np.float64)
             )
@@ -132,7 +129,7 @@ class LaplaceBuilder:
                 "data does not inform any direction, so the approximation is the prior."
             )
         gaussian = LowRankGaussian(
-            PriorReferenceCovariance(prior),
+            PriorGaussianView(prior),
             eigenpairs,
             mean=map_estimate,
         )

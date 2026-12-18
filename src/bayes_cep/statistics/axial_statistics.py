@@ -26,14 +26,12 @@ Functions:
 
 import numpy as np
 from ls_bayesian.mcmc.storage import SampleArray, iterate_sample_blocks
+from numpy.typing import NDArray
 
 
-# ==================================================================================================
 def compute_axial_mean_and_std(
     samples: SampleArray, burn_in: int = 0, block_size: int = 100
-) -> tuple[
-    np.ndarray[tuple[int], np.dtype[np.float64]], np.ndarray[tuple[int], np.dtype[np.float64]]
-]:
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     r"""Compute the pointwise axial (mod-$\pi$) mean and standard deviation of angle samples.
 
     With $R$ the length of the mean resultant of the doubled angles, the circular standard
@@ -65,7 +63,6 @@ def compute_axial_mean_and_std(
     return np.angle(mean_resultant) / 2, 0.5 * np.sqrt(2.0 * np.abs(np.log(resultant_length)))
 
 
-# --------------------------------------------------------------------------------------------------
 def _compute_axial_mean(
     angles: np.ndarray[tuple[int, ...], np.dtype[np.float64]],
     axis: int | None = None,
@@ -85,7 +82,6 @@ def _compute_axial_mean(
     return np.angle(mean_resultant) / 2
 
 
-# --------------------------------------------------------------------------------------------------
 def compute_axial_sine_deviation(
     angles: np.ndarray[tuple[int, ...], np.dtype[np.float64]],
     axial_mean: np.ndarray[tuple[int, ...], np.dtype[np.float64]],
@@ -106,7 +102,6 @@ def compute_axial_sine_deviation(
     return np.sin(2.0 * (angles - axial_mean))
 
 
-# --------------------------------------------------------------------------------------------------
 def shift_angles_to_minimize_axial_variance(
     angles: np.ndarray[tuple[int, ...], np.dtype[np.float64]], axis: int | None = None
 ) -> np.ndarray[tuple[int, ...], np.dtype[np.float64]]:
@@ -127,11 +122,10 @@ def shift_angles_to_minimize_axial_variance(
     return wrapped_angles + axial_mean
 
 
-# --------------------------------------------------------------------------------------------------
 def compute_axial_data_diff(
-    angle_field_one: np.ndarray[tuple[int], np.dtype[np.float64]],
-    angle_field_two: np.ndarray[tuple[int], np.dtype[np.float64]],
-) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+    angle_field_one: NDArray[np.float64],
+    angle_field_two: NDArray[np.float64],
+) -> NDArray[np.float64]:
     r"""Compute the signed axial angle difference $\in (-\pi/2, \pi/2]$ between two angle fields.
 
     Args:
@@ -144,10 +138,9 @@ def compute_axial_data_diff(
     return wrap_axial_angles(angle_field_one - angle_field_two)
 
 
-# --------------------------------------------------------------------------------------------------
 def wrap_axial_angles(
-    angles: np.ndarray[tuple[int], np.dtype[np.float64]],
-) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+    angles: NDArray[np.float64],
+) -> NDArray[np.float64]:
     r"""Wrap angles onto $(-\pi/2, \pi/2]$, the principal branch of axial data.
 
     Args:

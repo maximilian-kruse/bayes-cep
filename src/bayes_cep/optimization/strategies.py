@@ -10,7 +10,7 @@ Classes:
     CMLBFGSStrategy: L-BFGS in the prior's Cameron-Martin space, with cautious updating.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from ls_bayesian.common.logging import BaseLogger
 from ls_bayesian.optimization.algorithms.cm_lbfgs import CMLBFGSOptimizer, CMLBFGSSettings
@@ -33,51 +33,34 @@ from ls_bayesian.posterior.posterior import LogPosterior
 
 from bayes_cep.optimization.model import CameronMartinPosteriorModel
 
-# Barzilai-Borwein seed-scaling defaults. `ls_bayesian`'s defaults (clamp `[1e-2, 1e2]`, fallback
-# `1.0`) assume a Hessian of order one in the Cameron-Martin metric, i.e. a prior-dominated problem.
-# Here the data (many observations, tiny noise variance, broad prior) dominate and the scaling
-# wants values of about `1e-7`. Clamping it to `1e-2` costs about a dozen backtracking forward
-# solves per iteration, and the neutral fallback `1.0` for the very first iteration (no correction
-# pair yet to estimate the scale from) costs about 20 more.
-SEED_SCALING_GAMMA_MIN = 1e-10
-SEED_SCALING_FALLBACK_VALUE = 1e-6
-
 
 # ==================================================================================================
 @dataclass(frozen=True)
 class CMLBFGSStrategy:
     """L-BFGS in the prior's Cameron-Martin space, with a line search and cautious updating
-    (Li & Fukushima, 2001).
+    (Li & Fukushima, 2001). There are no defaults: the reference values are in
+    `runs.shared.reference`.
 
     Pairs `CMLBFGSOptimizer` with `CameronMartinPosteriorModel`.
 
     Attributes:
         lbfgs_settings (CMLBFGSSettings): Memory size, iteration cap, gradient-norm tolerance.
         line_search_settings (ArmijoBacktrackingLineSearchSettings |
-            StrongWolfeLineSearchSettings): Line-search settings; Armijo backtracking (default,
-            sufficient decrease only) or strong-Wolfe (bracketing and zoom, also enforces a
+            StrongWolfeLineSearchSettings): Line-search settings; Armijo backtracking
+            (sufficient decrease only) or strong-Wolfe (bracketing and zoom, also enforces a
             curvature condition).
         cautious_update_settings (CautiousUpdateSettings): Cautious correction-pair acceptance
             settings.
         seed_scaling_settings (BarzilaiBorweinSeedScalingSettings): Barzilai-Borwein-style
             seed-scaling clamp bounds (`gamma_min`/`gamma_max`) and first-iteration
-            `fallback_value`. Defaults to `gamma_min=1e-10` and `fallback_value=1e-6` (see
-            `SEED_SCALING_GAMMA_MIN`/`SEED_SCALING_FALLBACK_VALUE`) and the library's
-            `gamma_max`.
+            `fallback_value`; the values depend on the scale of the Hessian of the problem.
     """
 
-    lbfgs_settings: CMLBFGSSettings = field(default_factory=CMLBFGSSettings)
-    line_search_settings: ArmijoBacktrackingLineSearchSettings | StrongWolfeLineSearchSettings = (
-        field(default_factory=ArmijoBacktrackingLineSearchSettings)
-    )
-    cautious_update_settings: CautiousUpdateSettings = field(default_factory=CautiousUpdateSettings)
-    seed_scaling_settings: BarzilaiBorweinSeedScalingSettings = field(
-        default_factory=lambda: BarzilaiBorweinSeedScalingSettings(
-            gamma_min=SEED_SCALING_GAMMA_MIN, fallback_value=SEED_SCALING_FALLBACK_VALUE
-        )
-    )
+    lbfgs_settings: CMLBFGSSettings
+    line_search_settings: ArmijoBacktrackingLineSearchSettings | StrongWolfeLineSearchSettings
+    cautious_update_settings: CautiousUpdateSettings
+    seed_scaling_settings: BarzilaiBorweinSeedScalingSettings
 
-    # ----------------------------------------------------------------------------------------------
     def build(
         self,
         log_posterior: LogPosterior,

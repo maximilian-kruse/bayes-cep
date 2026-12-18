@@ -15,10 +15,10 @@ Functions:
 from dataclasses import dataclass
 
 import numpy as np
+from numpy.typing import NDArray
 from scipy.stats import spearmanr
 
 
-# ==================================================================================================
 def compute_laplace_log_evidence(
     loss_final: np.ndarray[tuple[int, ...], np.dtype[np.float64]] | float,
     log_determinant_ratio: np.ndarray[tuple[int, ...], np.dtype[np.float64]] | float,
@@ -76,10 +76,9 @@ class SelectionValidation:
     rank_correlation: float
 
 
-# ==================================================================================================
 def validate_selection(
-    score: np.ndarray[tuple[int], np.dtype[np.float64]],
-    skill: np.ndarray[tuple[int], np.dtype[np.float64]],
+    score: NDArray[np.float64],
+    skill: NDArray[np.float64],
 ) -> SelectionValidation:
     """Compare the pair of highest score with the pair of highest skill score.
 

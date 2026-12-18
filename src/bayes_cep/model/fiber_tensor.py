@@ -20,9 +20,9 @@ class FiberTensorSettings:
     """Settings for `FiberTensor`.
 
     Attributes:
-        dimension (int): Spatial dimension of the tensor (3 for a surface mesh embedded in 3D).
         basis_vectors_one (jax.Array | npt.NDArray): First local tangent-plane basis vector per
-            simplex, shape `(num_simplices, dimension)`.
+            simplex, shape `(num_simplices, dimension)`; the second axis is the dimension of the
+            tensor (3 for a surface mesh embedded in 3D).
         basis_vectors_two (jax.Array | npt.NDArray): Second local tangent-plane basis vector per
             simplex, shape `(num_simplices, dimension)`.
         longitudinal_velocities (jax.Array | npt.NDArray): Conduction velocity along the fiber
@@ -31,7 +31,6 @@ class FiberTensorSettings:
             fiber direction, per simplex, shape `(num_simplices,)`.
     """
 
-    dimension: int
     basis_vectors_one: jax.Array | npt.NDArray[np.float64]
     basis_vectors_two: jax.Array | npt.NDArray[np.float64]
     longitudinal_velocities: jax.Array | npt.NDArray[np.float64]
@@ -69,10 +68,9 @@ class FiberTensor(tensorfield.AbstractSimplexTensor):
     _longitudinal_velocities: jax.Array
     _transversal_velocities: jax.Array
 
-    # ----------------------------------------------------------------------------------------------
     def __init__(self, settings: FiberTensorSettings) -> None:
         """Initialize the tensor field from per-simplex basis vectors and conduction velocities."""
-        self.dimension = settings.dimension
+        self.dimension = int(np.shape(settings.basis_vectors_one)[1])
         self._basis_vectors_one = jnp.array(settings.basis_vectors_one, dtype=jnp.float32)
         self._basis_vectors_two = jnp.array(settings.basis_vectors_two, dtype=jnp.float32)
         self._longitudinal_velocities = jnp.array(
@@ -80,7 +78,6 @@ class FiberTensor(tensorfield.AbstractSimplexTensor):
         )
         self._transversal_velocities = jnp.array(settings.transversal_velocities, dtype=jnp.float32)
 
-    # ----------------------------------------------------------------------------------------------
     def assemble(
         self,
         simplex_ind: jax.Array,
@@ -100,7 +97,6 @@ class FiberTensor(tensorfield.AbstractSimplexTensor):
         ) + 1 / jnp.square(v_trans) * jnp.outer(transverse_direction, transverse_direction)
         return tensor
 
-    # ----------------------------------------------------------------------------------------------
     def derivative(
         self,
         simplex_ind: jax.Array,

@@ -1,6 +1,7 @@
 r"""Builds an MCMC `Sampler` for the fiber-angle posterior.
 
-The algorithm is chosen by `MCMCSettings.algorithm`; samples are always stored in a Zarr store.
+The algorithm is chosen by the type of the settings (`PcnSettings`, `MalaSettings`,
+`HmcSettings`); samples are always stored in a Zarr store.
 Every algorithm optionally takes a Gaussian `approximation` of the posterior, e.g. the Laplace
 approximation at the MAP estimate: pCN proposes from it, MALA and HMC use its covariance as
 preconditioner (mass matrix). Without it they use the prior.
@@ -9,15 +10,19 @@ Constants:
     SAMPLE_STORE_NAME: Name of the Zarr store of the chain in the output directory.
 
 Classes:
-    MCMCAlgorithmName: Selectable MCMC algorithms.
     ZarrStorageSettings: Settings for the Zarr sample storage.
-    MCMCSettings: Settings for `MCMCBuilder`.
-    HmcSettings: `MCMCSettings` of the Hamiltonian algorithm, with its trajectory.
-    MCMCBuilder: Builds a `Sampler` from a posterior and `MCMCSettings`.
+    MCMCSettings: Shared fields of the settings of the samplers.
+    PcnSettings: Settings of preconditioned Crank-Nicolson.
+    MalaSettings: Settings of function-space MALA.
+    HmcSettings: Settings of Hamiltonian Monte Carlo, with its trajectory.
+    SamplerWithOutputs: A sampler and its standard outputs.
+    MCMCBuilder: Builds a `Sampler` from a posterior and the settings of one sampler.
+
+Types:
+    AlgorithmSettings: `PcnSettings | MalaSettings | HmcSettings`.
 """
 
 from dataclasses import dataclass, field
-from enum import Enum
 from pathlib import Path
 
 from ls_bayesian.common.logging import BaseLogger
@@ -32,33 +37,12 @@ from ls_bayesian.mcmc.sampler import Sampler
 from ls_bayesian.mcmc.storage import ZarrStorage
 from ls_bayesian.posterior.posterior import LogPosterior
 
-from bayes_cep.mcmc.measures import LikelihoodTargetMeasure, PriorGaussianMeasure
+from bayes_cep.mcmc.measures import LikelihoodTargetMeasure
+from bayes_cep.model.prior_view import PriorGaussianView
 
 # Directory name of the Zarr store within the output directory; fixed, so that the files of a run
 # do not depend on its settings.
 SAMPLE_STORE_NAME = "samples.zarr"
-
-
-# ==================================================================================================
-class MCMCAlgorithmName(Enum):
-    """Selectable MCMC algorithms.
-
-    Attributes:
-        PCN: Preconditioned Crank-Nicolson sampler (Cotter et al., 2013). Needs only the likelihood
-            potential, no gradient. With an approximation (Pinski et al., 2015) it proposes from
-            the approximation instead of the prior.
-        MALA: Function-space MALA (pCNL, Cotter et al., 2013). One adjoint solve per proposal on
-            top of the forward solve. With an approximation it is preconditioned by the covariance
-            of the approximation (Beskos et al., 2017).
-        HMC: Infinite-dimensional Hamiltonian Monte Carlo (Beskos et al., 2017). The step width is
-            the angle of one leapfrog step; the number of steps and the jitter of the angle are in
-            `HmcSettings`. One trajectory costs as many gradient evaluations as it has steps. With
-            an approximation its covariance is the mass matrix.
-    """
-
-    PCN = "pcn"
-    MALA = "mala"
-    HMC = "hmc"
 
 
 # ==================================================================================================
@@ -83,16 +67,13 @@ class ZarrStorageSettings:
 # ==================================================================================================
 @dataclass(frozen=True)
 class MCMCSettings:
-    r"""Settings for `MCMCBuilder`.
+    r"""Fields and checks shared by the settings of all samplers; use a subclass.
 
-    There are no defaults for the algorithm and the step width: the reference values are in
-    `single_runs.reference`.
+    There are no defaults for the step width: the reference values are in `runs.shared.reference`.
 
     Attributes:
-        algorithm (MCMCAlgorithmName): Sampling algorithm.
         step_width (float): Proposal step width $\delta$. Smaller values give higher acceptance
-            but slower exploration. Must lie in $(0, 1)$ for pCN, and be positive for MALA
-            and HMC, where it is the angle of one leapfrog step.
+            but slower exploration; the admissible range is that of the subclass.
         tracked_components (tuple[int, ...]): Indices of state components (mesh vertices) whose
             value and running mean are logged next to the running acceptance rate in every logged
             row. Defaults to `()`, i.e. no single component. Each index must be non-negative, and
@@ -101,7 +82,6 @@ class MCMCSettings:
         storage (ZarrStorageSettings): Sample storage settings.
     """
 
-    algorithm: MCMCAlgorithmName
     step_width: float
     tracked_components: tuple[int, ...] = ()
     storage: ZarrStorageSettings = field(default_factory=ZarrStorageSettings)
@@ -111,24 +91,46 @@ class MCMCSettings:
             raise ValueError(
                 f"tracked_components must be non-negative, got {self.tracked_components}."
             )
-        if self.algorithm is MCMCAlgorithmName.PCN:
-            if not 0 < self.step_width < 1:
-                raise ValueError(f"PCN step_width must be in (0, 1), got {self.step_width}.")
-        elif self.step_width <= 0:
-            raise ValueError(
-                f"{self.algorithm.name} step_width must be positive, got {self.step_width}."
-            )
 
 
-# ==================================================================================================
+@dataclass(frozen=True)
+class PcnSettings(MCMCSettings):
+    r"""Preconditioned Crank-Nicolson sampler (Cotter et al., 2013).
+
+    Needs only the likelihood potential, no gradient. With an approximation (Pinski et al., 2015)
+    it proposes from the approximation instead of the prior. The step width lies in $(0, 1)$.
+    """
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if not 0 < self.step_width < 1:
+            raise ValueError(f"PCN step_width must be in (0, 1), got {self.step_width}.")
+
+
+@dataclass(frozen=True)
+class MalaSettings(MCMCSettings):
+    r"""Function-space MALA (pCNL, Cotter et al., 2013).
+
+    One adjoint solve per proposal on top of the forward solve. With an approximation it is
+    preconditioned by the covariance of the approximation (Beskos et al., 2017). The step width is
+    positive.
+    """
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.step_width <= 0:
+            raise ValueError(f"MALA step_width must be positive, got {self.step_width}.")
+
+
 @dataclass(frozen=True, kw_only=True)
 class HmcSettings(MCMCSettings):
-    r"""`MCMCSettings` of the Hamiltonian algorithm.
+    r"""Infinite-dimensional Hamiltonian Monte Carlo (Beskos et al., 2017).
 
-    `step_width` is the angle $\varepsilon$ of one leapfrog step; in the coordinates of the
-    preconditioner every direction rotates with the period $2\pi$, so a trajectory of the total
-    angle $\varepsilon I \approx \pi/2$ to $\pi$ moves a Gaussian target to an almost independent
-    state.
+    `step_width` (positive) is the angle $\varepsilon$ of one leapfrog step; in the coordinates of
+    the preconditioner every direction rotates with the period $2\pi$, so a trajectory of the
+    total angle $\varepsilon I \approx \pi/2$ to $\pi$ moves a Gaussian target to an almost
+    independent state. One trajectory costs as many gradient evaluations as it has steps. With an
+    approximation its covariance is the mass matrix.
 
     Attributes:
         num_steps (int): Number of leapfrog steps $I$ of a trajectory, one evaluation of the
@@ -142,28 +144,39 @@ class HmcSettings(MCMCSettings):
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        if self.algorithm is not MCMCAlgorithmName.HMC:
-            raise ValueError(f"HmcSettings are for the algorithm HMC, got {self.algorithm.name}.")
+        if self.step_width <= 0:
+            raise ValueError(f"HMC step_width must be positive, got {self.step_width}.")
 
 
-# ==================================================================================================
-class MCMCBuilder:
-    """Builds a `Sampler` from a posterior and `MCMCSettings`; the prior is `LogPosterior.prior`.
+AlgorithmSettings = PcnSettings | MalaSettings | HmcSettings
+
+
+@dataclass(frozen=True)
+class SamplerWithOutputs:
+    """A sampler and the standard outputs it updates.
 
     Attributes:
-        outputs (tuple[MCMCOutput, ...]): The standard outputs updated by the sampler: the running
-            mean acceptance rate, the mean over all state components and its running mean, and,
-            for each tracked component, its value and running mean. Set by `build`, so that the
-            final values can be read after the run.
+        sampler (Sampler): The sampler, writing to a `ZarrStorage` below the output directory.
+        outputs (tuple[MCMCOutput, ...]): The running mean acceptance rate, the mean over all
+            state components and its running mean, and, for each tracked component, its value and
+            running mean. Read the final values after the run.
+    """
+
+    sampler: Sampler
+    outputs: tuple[MCMCOutput, ...]
+
+
+class MCMCBuilder:
+    """Builds a `Sampler` from a posterior and the settings of one sampler; the prior is
+    `LogPosterior.prior`.
 
     Methods:
         build: Build the algorithm, storage and outputs, then compose a `Sampler`.
     """
 
-    # ----------------------------------------------------------------------------------------------
     def __init__(
         self,
-        settings: MCMCSettings,
+        settings: AlgorithmSettings,
         log_posterior: LogPosterior,
         output_dir: Path,
         approximation: GaussianMeasure | None = None,
@@ -171,31 +184,22 @@ class MCMCBuilder:
         """Store the settings and the posterior to sample.
 
         Args:
-            settings (MCMCSettings): Algorithm and storage settings; `HmcSettings` for HMC.
-            log_posterior (LogPosterior): Posterior to sample, e.g. from `PosteriorBuilder.build`;
+            settings (AlgorithmSettings): Settings of the algorithm (`PcnSettings`,
+                `MalaSettings` or `HmcSettings`) and of the storage.
+            log_posterior (LogPosterior): Posterior to sample, e.g. from `build_log_posterior`;
                 its `prior` is the reference measure.
             output_dir (Path): Directory the sample store is created in.
             approximation (GaussianMeasure | None, optional): Gaussian approximation of the
                 posterior, e.g. a `LowRankGaussianMeasure` of the Laplace approximation: the
                 proposal of pCN, the preconditioner of MALA and HMC. Defaults to `None`, i.e. the
                 prior.
-
-        Raises:
-            ValueError: If the algorithm is HMC and `settings` are not `HmcSettings`, or the
-                other way round.
         """
-        if (settings.algorithm is MCMCAlgorithmName.HMC) != isinstance(settings, HmcSettings):
-            raise ValueError(
-                f"HMC needs HmcSettings and no other algorithm takes them, got "
-                f"{settings.algorithm.name} with {type(settings).__name__}."
-            )
         self._settings = settings
         self._log_posterior = log_posterior
         self._output_dir = output_dir
         self._approximation = approximation
 
-    # ----------------------------------------------------------------------------------------------
-    def build(self, logger: BaseLogger | None = None) -> Sampler:
+    def build(self, logger: BaseLogger | None = None) -> SamplerWithOutputs:
         """Build the algorithm, storage and outputs, then compose a `Sampler`.
 
         Args:
@@ -203,7 +207,8 @@ class MCMCBuilder:
                 to `None`.
 
         Returns:
-            Sampler: The sampler, writing to a `ZarrStorage` below the output directory.
+            SamplerWithOutputs: The sampler, writing to a `ZarrStorage` below the output
+                directory, and its outputs.
 
         Raises:
             ValueError: If a tracked component index is not smaller than the parameter dimension.
@@ -217,24 +222,25 @@ class MCMCBuilder:
                 )
         model = MCMCModel(
             target=LikelihoodTargetMeasure(self._log_posterior),
-            reference=PriorGaussianMeasure(self._log_posterior.prior),
+            reference=PriorGaussianView(self._log_posterior.prior),
         )
         settings = self._settings
         algorithm: MCMCAlgorithm
-        if isinstance(settings, HmcSettings):
-            algorithm = HMCAlgorithm(
-                model,
-                settings.step_width,
-                settings.num_steps,
-                preconditioner=self._approximation,
-                jitter=settings.jitter,
-            )
-        elif settings.algorithm is MCMCAlgorithmName.MALA:
-            algorithm = MALAAlgorithm(
-                model, settings.step_width, preconditioner=self._approximation
-            )
-        else:
-            algorithm = PCNAlgorithm(model, settings.step_width, proposal=self._approximation)
+        match settings:
+            case HmcSettings():
+                algorithm = HMCAlgorithm(
+                    model,
+                    settings.step_width,
+                    settings.num_steps,
+                    preconditioner=self._approximation,
+                    jitter=settings.jitter,
+                )
+            case MalaSettings():
+                algorithm = MALAAlgorithm(
+                    model, settings.step_width, preconditioner=self._approximation
+                )
+            case PcnSettings():
+                algorithm = PCNAlgorithm(model, settings.step_width, proposal=self._approximation)
         storage_settings = settings.storage
         storage = ZarrStorage(
             save_directory=self._output_dir / SAMPLE_STORE_NAME,
@@ -242,10 +248,11 @@ class MCMCBuilder:
             buffer_size=storage_settings.buffer_size,
             overwrite=storage_settings.overwrite,
         )
-        self.outputs = self._build_outputs()
-        return Sampler(algorithm, storage=storage, outputs=self.outputs, logger=logger)
+        outputs = self._build_outputs()
+        return SamplerWithOutputs(
+            Sampler(algorithm, storage=storage, outputs=outputs, logger=logger), outputs
+        )
 
-    # ----------------------------------------------------------------------------------------------
     def _build_outputs(self) -> tuple[MCMCOutput, ...]:
         """Build the running acceptance rate, the mean over all state components and its running
         mean, and, per tracked component, its value and running mean."""

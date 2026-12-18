@@ -3,6 +3,7 @@
 Functions:
     load_pyvista_mesh: Load and validate a triangular surface mesh from disk.
     create_dolfinx_mesh: Convert a pyvista mesh to a dolfinx mesh, in matching vertex order.
+    convert_unstructured_to_polydata: Triangular `UnstructuredGrid` to `PolyData`, data kept.
 """
 
 from pathlib import Path
@@ -17,7 +18,6 @@ from mpi4py import MPI
 from bayes_cep.mesh.topology import get_triangle_connectivity
 
 
-# ==================================================================================================
 def load_pyvista_mesh(mesh_path: Path) -> pv.UnstructuredGrid:
     """Load and validate a triangular surface mesh from disk.
 
@@ -36,7 +36,6 @@ def load_pyvista_mesh(mesh_path: Path) -> pv.UnstructuredGrid:
     return mesh
 
 
-# --------------------------------------------------------------------------------------------------
 def create_dolfinx_mesh(pv_mesh: pv.UnstructuredGrid) -> dlx.mesh.Mesh:
     """Convert a pyvista mesh to a dolfinx mesh, in matching (input-node) vertex order.
 
@@ -53,3 +52,25 @@ def create_dolfinx_mesh(pv_mesh: pv.UnstructuredGrid) -> dlx.mesh.Mesh:
     cells = get_triangle_connectivity(pv_mesh)
     ufl_cell_type = ufl.Mesh(basix.ufl.element("Lagrange", "triangle", 1, shape=(3,)))
     return dlx.mesh.create_mesh(MPI.COMM_WORLD, cells, ufl_cell_type, points)
+
+
+def convert_unstructured_to_polydata(mesh: pv.UnstructuredGrid) -> pv.PolyData:
+    """Convert a triangular `UnstructuredGrid` into a `PolyData` surface mesh.
+
+    Args:
+        mesh (pv.UnstructuredGrid): Grid whose cells are all triangles.
+
+    Raises:
+        ValueError: If the grid contains non-triangular cells.
+
+    Returns:
+        pv.PolyData: Same points and cells, with all point and cell data carried over.
+    """
+    if not np.all(mesh.celltypes == pv.CellType.TRIANGLE):
+        raise ValueError("Only triangular meshes are supported.")
+    polydata_mesh = pv.PolyData.from_regular_faces(mesh.points, mesh.cells.reshape(-1, 4)[:, 1:])
+    for name in mesh.point_data:
+        polydata_mesh.point_data[name] = mesh.point_data[name]
+    for name in mesh.cell_data:
+        polydata_mesh.cell_data[name] = mesh.cell_data[name]
+    return polydata_mesh

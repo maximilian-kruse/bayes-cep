@@ -1,0 +1,14 @@
+{
+  "description": "Synthetic ground-truth fiber angle [rad] per vertex: one sample of the zero-mean Bilaplacian SPDE prior, as drawn (not wrapped).",
+  "created_by": "notebooks/synthetic_ground_truth.ipynb",
+  "prior": {
+    "kappa": 0.1,
+    "tau": 5.0,
+    "seed": 0
+  },
+  "mesh": {
+    "file": "mesh_coarse.vtu",
+    "sha256": "b2b0b1f664a34624630405aac8d9fdf7f8ba5daca6e070ebd08132f48b8a34a5",
+    "num_vertices": 15820
+  }
+}

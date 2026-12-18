@@ -3,7 +3,7 @@ r"""Convergence diagnostics of MCMC samples of fiber-angle fields, for the axial
 The fiber angle is only defined modulo $\pi$ (see `bayes_cep.statistics.axial_statistics`), so the
 autocorrelation of the raw angle is meaningless: a chain that hops between $\theta$ and
 $\theta \pm \pi$ would look uncorrelated although it describes one orientation. As in
-`bayes_cep.prior_calibration.correlation_length`, each vertex is therefore represented by
+`bayes_cep.statistics.correlation_length`, each vertex is therefore represented by
 
 $$
 s_t = \sin\bigl(2(\theta_t - \mu)\bigr),
@@ -29,6 +29,7 @@ from collections.abc import Callable, Sequence
 import numpy as np
 from ls_bayesian.mcmc import diagnostics as ls_bayesian_diagnostics
 from ls_bayesian.mcmc.storage import SampleArray, read_columns
+from numpy.typing import NDArray
 
 from bayes_cep.statistics.axial_statistics import compute_axial_sine_deviation
 
@@ -36,14 +37,13 @@ from bayes_cep.statistics.axial_statistics import compute_axial_sine_deviation
 DEFAULT_VERTEX_BLOCK_SIZE = 64
 
 
-# ==================================================================================================
 def compute_axial_effective_sample_size(
     chains: Sequence[SampleArray],
     burn_in: int = 0,
-    vertex_indices: np.ndarray[tuple[int], np.dtype[np.integer]] | None = None,
+    vertex_indices: NDArray[np.integer] | None = None,
     split: bool = True,
     vertex_block_size: int = DEFAULT_VERTEX_BLOCK_SIZE,
-) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+) -> NDArray[np.float64]:
     r"""Compute the effective sample size of angle samples, per vertex.
 
     The effective sample size of $s = \sin(2(\theta - \mu))$ with $\mu$ the axial mean over all
@@ -82,14 +82,13 @@ def compute_axial_effective_sample_size(
     )
 
 
-# ==================================================================================================
 def compute_axial_autocorrelation(
     chains: Sequence[SampleArray],
     burn_in: int = 0,
-    vertex_indices: np.ndarray[tuple[int], np.dtype[np.integer]] | None = None,
+    vertex_indices: NDArray[np.integer] | None = None,
     split: bool = True,
     vertex_block_size: int = DEFAULT_VERTEX_BLOCK_SIZE,
-) -> np.ndarray[tuple[int, int], np.dtype[np.float64]]:
+) -> NDArray[np.float64]:
     r"""Compute the autocorrelation function of angle samples, per vertex.
 
     The pooled autocorrelation (see `ls_bayesian.mcmc.diagnostics.compute_autocorrelation`) of
@@ -127,11 +126,10 @@ def compute_axial_autocorrelation(
     )
 
 
-# ==================================================================================================
 def _map_over_vertex_blocks(
     chains: Sequence[SampleArray],
     burn_in: int,
-    vertex_indices: np.ndarray[tuple[int], np.dtype[np.integer]] | None,
+    vertex_indices: NDArray[np.integer] | None,
     vertex_block_size: int,
     diagnostic: Callable[[list[np.ndarray]], np.ndarray],
     join: Callable[[list[np.ndarray]], np.ndarray],

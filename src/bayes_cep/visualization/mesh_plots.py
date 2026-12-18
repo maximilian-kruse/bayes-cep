@@ -19,6 +19,7 @@ from pathlib import Path
 import matplotlib
 import numpy as np
 import pyvista as pv
+from numpy.typing import NDArray
 
 from bayes_cep.statistics.axial_statistics import wrap_axial_angles
 
@@ -55,13 +56,13 @@ class FieldPanel:
     """
 
     mesh: pv.DataSet
-    values: np.ndarray[tuple[int], np.dtype[np.float64]]
+    values: NDArray[np.float64]
     title: str
     name: str = "value"
     cmap: str = "viridis"
     clim: tuple[float, float] | None = None
     num_colors: int | None = None
-    marker_points: np.ndarray[tuple[int, int], np.dtype[np.float64]] | None = None
+    marker_points: NDArray[np.float64] | None = None
     cyclic: bool = False
 
     def __post_init__(self) -> None:
@@ -83,20 +84,19 @@ class FieldPanel:
             )
 
 
-# ==================================================================================================
 def build_axial_angle_panel(
     mesh: pv.DataSet,
-    vertex_angles: np.ndarray[tuple[int], np.dtype[np.float64]],
+    angles: NDArray[np.float64],
     title: str,
 ) -> FieldPanel:
-    r"""Build the panel of a per-vertex axial angle field.
+    r"""Build the panel of a per-vertex or per-simplex axial angle field.
 
     The angles are wrapped onto $(-\pi/2, \pi/2]$ and shown with the cyclic color map of that
     range, so that the same color is the same orientation in every panel.
 
     Args:
         mesh (pv.DataSet): Surface mesh.
-        vertex_angles (np.ndarray): Angles in radians, shape `(num_vertices,)`.
+        angles (np.ndarray): Angles in radians, shape `(num_vertices,)` or `(num_simplices,)`.
         title (str): Text in the corner of the panel.
 
     Returns:
@@ -104,7 +104,7 @@ def build_axial_angle_panel(
     """
     return FieldPanel(
         mesh,
-        wrap_axial_angles(vertex_angles),
+        wrap_axial_angles(angles),
         title,
         ANGLE_NAME,
         cmap="hsv",
@@ -113,7 +113,6 @@ def build_axial_angle_panel(
     )
 
 
-# ==================================================================================================
 def _have_similar_extents(meshes: list[pv.DataSet]) -> bool:
     """Whether the meshes are of similar size, so that one camera shows all of them.
 
@@ -130,7 +129,6 @@ def _have_similar_extents(meshes: list[pv.DataSet]) -> bool:
     return max(diagonals) <= MAX_LINKED_SIZE_RATIO * min(diagonals)
 
 
-# ==================================================================================================
 def plot_fields(panels: list[FieldPanel], path: Path | None = None) -> None:
     """Plot the panels side by side, with one camera if their meshes are of similar size.
 

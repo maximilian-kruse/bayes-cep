@@ -4,18 +4,17 @@ Guidance for Claude Code (claude.ai/code) in this repository.
 
 # bayes-cep
 Non-parametric Bayesian inference of myocardial fiber orientations from electrical activation-time
-data (Python ≥3.14). Assembles a fiber-orientation posterior from two sibling packages consumed as
+data (Python ≥3.14). Assembles a fiber-orientation posterior from sibling packages consumed as
 local editable path deps: `ls_bayesian` (`../ls-bayesian`, Bayesian inverse-problem toolbox + SPDE
-priors) and `eikonax` (`../eikonax`, differentiable eikonal solver). Check their source directly
-when debugging across the package boundary.
+priors) and `eikonax` (`../eikonax`, differentiable eikonal solver); runs and studies use
+`pystuds` (`../pystuds`). Check their source directly when debugging across the package boundary.
 
-**Status:** the library in `src/` was rebuilt against the current `ls_bayesian` and `eikonax`
-(branch `rewrite-core`): `mesh/`, `model/`, `optimization/`, `laplace/`, `mcmc/`, `statistics/`,
-`prior_calibration/`, `preprocessing/` and `visualization/`. `run/`, `cli/`, `single_runs/`,
-`studies/` and `scripts/` are not ported yet: parts of them import code that was removed
-(calibration, local preconditioner, Newton-CG and scipy strategies, `GaussNewtonMisfitHessian`,
-`multichain_diagnostics`, the variance-based axial statistics) and do not run. Do not extend them
-before their rewrite is decided.
+**Status:** the library in `src/` was rebuilt against the current `ls_bayesian`, `eikonax` and
+`pystuds` (branch `rewrite-core`): `mesh/`, `model/`, `optimization/`, `laplace/`, `mcmc/`,
+`statistics/`, `prior_calibration/`, `preprocessing/` and `visualization/`. The runs in
+`runs/` (preprocessing, MAP, cross-validation MAP, Laplace, MCMC, `reference.py`) and the
+post-processing `scripts/` are ported. There are no study modules yet (`studies/` does not exist):
+they are written when a study is needed.
 
 **Procedure (non-trivial tasks):** inspect code/conventions → short plan → smallest appropriate
 change → run checks → review diff.
@@ -27,18 +26,18 @@ change → run checks → review diff.
   `pixi run -e dev ruff check src` / `ruff format src`.
 - There is no test suite (removed on purpose, commit `92fb8f1`); the `test` env stays for a future
   one. Do not recreate tests unasked.
-- CLIs in `src/bayes_cep/cli/`: `bcep-single` (`run_single`) and `bcep-study` (`run_study`); from
-  another directory `pixi run --manifest-path <repo> bcep-single ...`. They import
-  `single_runs`/`studies` from the repository root via `PYTHONPATH`.
-- Tasks (from the repository root; relative config paths resolve against it): `single`, `study`,
-  `example` and `example-preprocessing`/`-map`/`-mcmc`/`-laplace` (regenerate the example data; map
-  depends on preprocessing, mcmc and laplace on map). The example directories are arguments of the
-  tasks in `pyproject.toml`, not defaults in Python code.
-- `example_data/` (git-tracked): `raw/` (mesh, fiber field, basis vectors) and the output of the
-  reference runs (`preprocessing/`, `map/`, `mcmc/` with the chain gitignored, `laplace/`), written
-  with `--example-layout`: `metadata/` (config, metadata, status, metrics, logs) and `results/`.
-  Other runs keep their records in the run directory and the results in `results/`. `working_data/`
-  (gitignored) holds study directories.
+- Pre-commit (`.pre-commit-config.yaml`, copied from `ls-bayesian`): file hygiene, ruff on `src/`,
+  `runs/`, `scripts/` and `notebooks/`, `validate-pyproject`. No
+  `nbstripout`: tracked notebooks keep their outputs. The hooks are not installed by default
+  (`pixi run -e dev pre-commit install`).
+- CLI: `bcep-study` (`runs.shared.study_cli`; task `study`) with the commands `show`,
+  `create`, `run`, `status`, `collect` and `report` on a study module (`STUDY`). `runs` and
+  `studies` are imported from the repository root via `PYTHONPATH` (set by pixi); from another
+  directory use `pixi run --manifest-path <repo> bcep-study ...`.
+- Data (`data/`, git-tracked): `raw/` and `preprocessed/patient_0N/` (coarse and fine meshes,
+  basis vectors, synthetic ground truth, the inputs of the runs).
+- The notebooks only demonstrate and save nothing; results live in the run directories of the
+  studies.
 
 ## Architecture
 Builds one `ls_bayesian` `LogPosterior` by supplying its three interfaces (`Likelihood`,
@@ -51,16 +50,19 @@ fiber-orientation angle per mesh vertex.
 - `model/`: `PriorParameters`, `FiberAnglePrior` (adapter of an `ls_bayesian` `SPDEPrior`),
   `FiberTensor` (per-simplex conductivity from the angle), `EikonalParameterToSolutionMap`
   (eikonax forward, discrete adjoint and the forward triangular solve for Jacobian-vector products;
-  Hessian-vector products not implemented), `GaussianLogLikelihood`, `PosteriorBuilder` (stateless). The prior is
-  `LogPosterior.prior`.
+  Hessian-vector products not implemented), `GaussianLogLikelihood`, `build_log_posterior`. The
+  prior is `LogPosterior.prior`.
   `_DerivativeCache` is a 3-entry LRU keyed on exactly equal parameter vectors (no tolerance: nearby
   MCMC proposals must not reuse another state's adjoint). `FiberTensor` and eikonax run in single
   precision, the posterior in double.
 - `laplace/`: `LaplaceBuilder(settings, log_posterior).build(map_estimate)` gives a low-rank Laplace
   approximation (`ls_bayesian.lowrank`) from the Gauss-Newton products of the `LogPosterior` and
-  `PriorReferenceCovariance`; the eigensolver is any `GeneralizedEigensolver`.
+  `model/prior_view.PriorGaussianView` (the prior as reference covariance and MCMC reference
+  measure); the eigensolver is any `GeneralizedEigensolver`.
 - `mcmc/`: `diagnostics.py` (ESS and autocorrelation of the axial angle, on the sine deviation),
-  `MCMCBuilder` for pCN, MALA and HMC (`HmcSettings` add the leapfrog steps and jitter).
+  `MCMCBuilder` for pCN, MALA and HMC (`PcnSettings`, `MalaSettings`,
+  `HmcSettings`: the type of the settings selects the algorithm; HMC adds the leapfrog steps and
+  jitter; `build` returns the sampler with its outputs).
   An optional Gaussian `approximation` (e.g. the Laplace approximation as `LowRankGaussianMeasure`)
   is the proposal of pCN and the preconditioner (covariance, mass matrix) of MALA and HMC; the
   `ls_bayesian` algorithms centre on the prior mean themselves. The posterior is far from
@@ -74,80 +76,94 @@ fiber-orientation angle per mesh vertex.
   multi-stage MAP are gone.
 - `prior_calibration/`: choice of the prior parameters $\kappa$, $\tau$: `moment_fit.py` (simulated
   moments against an observed field), `selection.py` (Laplace evidence over a grid),
-  `cross_validation.py` (held-out score, no ground truth), `correlation_length.py` (from samples),
-  `prior_mean.py` (prior-mean strategies, chosen from the observations alone).
-- `preprocessing/` (ground-truth strategies, synthetic observations, offline axial smoothing,
+  `cross_validation.py` (held-out score, no ground truth). The prior mean (zero, or a constant from
+  the prior mean run) is a file read by the preprocessing run.
+- `preprocessing/` (angle field of raw fibers, synthetic observations, offline axial smoothing,
   `mesh_downsampling.py`: decimation, smoothing, tag transfer by majority vote, fiber transfer by
   the structure tensor;
   `tag_repair.py`: defects of the tags of a tagged mesh),
   `statistics/` (axial, mod $\pi$: mean and standard deviation via the doubled-angle resultant,
-  streamed over a chain with `ls_bayesian.mcmc.storage.iterate_sample_blocks`; error metrics),
+  streamed over a chain with `ls_bayesian.mcmc.storage.iterate_sample_blocks`; error metrics;
+  `correlation_length.py`: correlation length estimated from samples),
   with the diagnostics of a chain on `sin(2(theta - mean))` in `mcmc/diagnostics.py`.
-- `visualization/`: plotting on arrays and paths, never configs, used only by the report step; no
-  `pyplot` in the runs.
+- `visualization/`: plotting on arrays and paths, never configs, used only by the report step and
+  the notebooks; no `pyplot`. Modules are named after the plot type. `panel_plots.plot_panels`
+  lays out any panels (`LinePanel`, `ScatterPanel`, `HistogramPanel`, `HeatmapPanel`, `TablePanel`;
+  each draws itself on an axes) and writes the figure (`path=None` returns it for a notebook).
+  `plot_style.PlotStyle` holds the colors and sizes (a seaborn-like look in pure matplotlib; seaborn
+  is not a dependency of the package): panels have no colors or font sizes of their own.
+  `mesh_plots` (`FieldPanel`, `plot_fields`) renders fields on the mesh with `pyvista`.
 - Settings in `src/` carry no defaults for scientific parameters; the reference values are in
-  `single_runs/reference.py`.
+  `runs/shared/reference.py`.
 
 ## Runs and studies
-A **run** is a pure function of one frozen config, identified by an 8-hex content hash of its
-canonical JSON (class names are part of the identity; input file contents and code state go to
-`metadata.json`, not into the id). A **study** is a fixed list of runs from a base config plus
-sweeps. `run/` is generic (no domain imports); concrete runs are in `single_runs/`, studies in
-`studies/`. Modules of `run/`:
-- `config.py`: `RunConfig` (JSON round trip from type hints and `__type__` tags, `run_id`).
-- `template.py`: `Run[ConfigT]` ABC; `execute(run_dir, environment)` is the only way to run and
-  records config, metadata, status, log, metrics and failures. A subclass sets `config_type` and
-  `outputs` and implements `_execute`, `report` (plots, a separate local step so cluster runs stay
-  headless) and `input_files` (hashed into the metadata). `_check_outputs` compares the written
-  files with `outputs`: a missing declared file fails the run, an undeclared one is a warning.
-  Skippable outputs go in `optional_outputs`; file names never depend on the config.
-- `directories.py`: layout (`RunDirectory`, `StudyDirectory`), atomic JSON records,
-  `resolve_repository_path`, `ArrayRecord` (frozen dataclass, one `.npy` per field from
-  `FILE_NAMES`; base of result records).
-- `provenance.py` (environment, metadata), `executor.py` (`Executor`: local or `submitit` SLURM
-  array; the only code that removes files of an earlier attempt), `progress.py` (`StepReporter`),
-  `study.py` (sweep nodes `Axis`/`Zip`/`Product` over dotted config paths, `StudySetup`, `Study`
-  with `create`/`load`/`execute_runs`).
+Runs and studies come from the library `pystuds` (`../pystuds`, editable path dependency; read its
+source, `CLAUDE.md` and `examples/`). A **run** is a pure function of one frozen config
+(`pystuds.config.RunConfig`), identified by an 8-hex content hash of its canonical JSON (class
+names are part of the identity; input file contents and code state go to `metadata.json`, not into
+the id). A **study** is a fixed list of runs from a base config plus sweeps (`Axis`, `Zip`,
+`Product` over dotted config paths), executed in-process or as a SLURM job array.
 
-`single_runs/` holds the concrete runs, each module with its own config and `reference.py` the
-constants and `reference_*_config` factories:
-- `data.py` (file layout), `preprocessing.py` (the only place where data is generated),
-  `inference.py` (`InferenceProblemConfig`, embedded as `problem` in the MAP and MCMC configs).
-- `map.py` only optimizes, `mcmc.py` only samples; both read the preprocessed data and nothing else
-  of the data side. `prior.py` samples the prior; `laplace.py` builds the Laplace approximation at a
-  stored MAP; `heldout.py` is the cross-validation MAP (`prior_calibration/cross_validation.py`).
-- MCMC variants are subclasses with their own config class, so other run ids do not change:
-  `mcmc_laplace.py` (Laplace proposal/preconditioner), `mcmc_calibrated.py` (+ pilot-chain
-  calibration; `notebooks/mcmc_calibrated.ipynb`), `calibrate.py` + `mcmc_stored_calibration.py`
-  (calibration stored once, shared by a sweep), `rejection_diagnostics.py` and `hmc_trajectory.py`
-  (where PMALA rejects; Hamiltonian trajectories of `PHMCAlgorithm`). `mcmc.py` streams chain
-  diagnostics (`ChainDiagnostics`); its `report` only plots them.
-- Diagnostics of the sampling geometry (read stored chains or their projections, no config of the
-  posterior beyond the problem): `chain_projection.py` (chain onto the Laplace eigenvectors),
-  `hessian_drift.py` and `hessian_average.py` (Gauss-Newton Hessian at chain states, its average as
-  covariance), `calibration_validation.py` (leave-one-chain-out scores of calibrations, with a
-  Hessian-average shrinkage target), `averaged_gaussian.py` (Gaussian from the Hessian average,
-  read like a calibration), `mass_stability.py` (PHMC step-angle limit per mass matrix),
-  `gradient_check.py` (adjoint gradient against finite differences by local acceptance).
-  Eigenvectors are reproducible across runs on one machine (the runs check the eigenvalues).
-- `prior_fit.py` scores a kappa/tau grid against a patient field (`studies/prior_moment_fit.py`).
-- Post-processing scripts in `scripts/`, run after `bcep-study collect`:
-  `postprocess_map_study.py`, `postprocess_mcmc_study.py`, `postprocess_prior_fit_study.py`,
+- Run API: `Run[ConfigT](config, project, write_to_console=True)`. A subclass sets `config_type`
+  and `outputs` (file or directory name relative to `results/` → description; `optional_outputs`
+  is a frozenset of keys that are also in `outputs`) and implements `input_files()`,
+  `report(directory)` (plots; a separate local step so cluster runs stay headless) and
+  `_execute(directory, logger) -> Metrics`. `RunDirectory` gives `path`, `results_path`,
+  `plots_path`, `log_path`, `read_metrics()`, `read_state()` and `read_config()`.
+- Configs are serialized by `ConfigCodec`: dataclasses, paths, enums, numbers, strings, `None` and
+  tuples/lists/dicts of these; no arbitrary objects (so `LaplaceEigenproblemSettings` holds the
+  settings of the eigensolver, not the solver). Union fields are resolved through the `__type__`
+  tag, `numbers.Real` fields keep their number as it was. A bare relative path in a config is
+  relative to the repository root (`PROJECT.resolve_path`), so run ids do not depend on the
+  checkout location.
+- `runs/` (imported from the repository root) has `shared/`, the code shared by the run types, and
+  `run_types/`, the concrete runs, each module with its own config.
+  - `shared/`: `reference.py` (the reference values and the `reference_*_config` factories; the
+    data locations are arguments), `project.py` (`PROJECT`, the repository as a `pystuds`
+    project), `records.py` (`ArrayRecord` with `describe_files` for the `outputs` of a run,
+    `describe_array`), `posterior_summary.py` (`PosteriorSummary`, the axial mean and standard
+    deviation of the Laplace and MCMC runs, and its plots), `preprocessed_data.py`
+    (`PreprocessedData`, the contract between the preprocessing run and the inference runs),
+    `inference.py`
+    (`InferenceProblemConfig`, embedded as `problem` in the other configs; `assemble_posterior`),
+    `study_cli.py` (`bcep-study`).
+  - `run_types/preprocessing.py` is the only place where data is generated (synthetic observations
+    of a ground truth file, prior mean file or zero).
+  - `map.py` only optimizes (`CMLBFGSStrategy`; the initial guess is the prior mean, a prior draw
+    or a file); with a `split` it holds out one fold of the observations and scores the
+    prediction (cross-validation, `prior_calibration/cross_validation.py`). `laplace.py` builds
+    the Laplace approximation at a stored MAP estimate. They read the preprocessed data and
+    nothing else of the data side; the ground truth in it is used for error metrics only.
+  - There is one MCMC run, `mcmc.py`. Its `approximation` is `None` (prior as reference),
+    `ComputedLaplaceApproximation` (computed in the run from a MAP estimate) or
+    `StoredLaplaceApproximation` (the eigenpairs of a finished `laplace.py` run, shared by a sweep
+    of chains), both in `shared/mcmc_approximation.py`; `initial_state` may be a draw from the
+    approximation. The algorithm (pCN, MALA, HMC) is the type of `sampler`. The run streams the chain
+    diagnostics; `compute_posterior_summary` and `compute_chain_diagnostics` are module functions (reused for
+    chains that did not finish).
+  - The prior is calibrated by two runs: `moment_fit.py` scores a grid of kappa/tau against the
+    fiber field of one patient (a study sweeps the patients), and `prior_mean.py` chooses the
+    constant prior mean that fits synthetic observations best (the file a preprocessing run reads
+    as `prior_mean_path`).
+- Result, plot and log file names are defined once per run (an `ArrayRecord` or module constants)
+  and used by `outputs`, `_execute` and `report`; never repeat a file name as a string literal.
+- A study module defines `STUDY` (a `StudySetup`) and is executed from its file, not imported; its
+  `root` is the study directory. A study of inference runs sweeps `problem.data_dir` over the
+  `results` directories of the preprocessing runs. After `bcep-study collect` (which writes
+  `<study>/summary/run_table.csv`: the swept parameters and the metrics), the scripts in
+  `scripts/` post-process it: `postprocess_map_study.py` (heatmaps over kappa/tau, run
+  comparisons), `postprocess_mcmc_study.py` (step-width comparison, and the pooled posterior of the chains that differ by their seed),
   `postprocess_prior_selection_study.py` (prior selection by skill, Laplace evidence or held-out
-  score).
-- A new run type = config + `Run` subclass in one module with a class attribute `name` (the
-  `config:<name>` subcommand; no name = not on the command line). `bayes_cep.cli.run_single` builds
-  a `RunRegistry` (`run/registry.py`) from the named run types in `single_runs` plus each
-  `--run-file path.py`. Result, plot and log file names are defined once per run (an `ArrayRecord`
-  or module constants, `METRICS_RECORD` for the metrics) and used by `outputs`, `_execute` and
-  `report`; never repeat a file name as a string literal there.
-
-`studies/*.py` define `STUDY`, set their own `root` and `RAW_DIR`, and are not archived with a study.
-A bare relative path in a config is relative to the repository root (`resolve_repository_path`). A
-study module gives its paths relative to itself with `module_relative_path(__file__, "../working_data/
-<name>")`; the result is repo-relative inside the repository, else absolute, so run ids do not
-depend on the checkout location. A study of inference runs sweeps `problem.data_dir` over
-`PREPROCESSING_STUDY.results_directories()`; create and run the preprocessing study first.
+  score; the studies must sweep `problem.data_dir`, `problem.prior.kappa` and `problem.prior.tau`),
+  `postprocess_prior_calibration_study.py` (pools the moment fits of the patients: best pairs,
+  out-of-sample table, pooled estimate) and `postprocess_truncated_chains.py` (diagnostics of chains that did not finish). Run
+  them with `pixi run python scripts/<name>.py`.
+- Notebooks (`notebooks/`) are for demonstration and save no data or provenance: `map`, `laplace`,
+  `mcmc`, `prior_calibration`, `prior_exploration`, `forward_map`, `data_preprocessing`,
+  `uac_transfer` (`synthetic_ground_truth` writes the synthetic ground truth that the runs read).
+  The `laplace` and `mcmc` notebooks read the MAP estimate of a finished run. They import only
+  from `bayes_cep`, never from `runs` (their parameters are spelled out). Do not execute them
+  unasked. Build panels first and pass them to `plot_panels`; no long nested plot calls.
 
 ## Design & style
 - Priorities: numerical correctness > reproducibility > clear APIs > performance > convenience.

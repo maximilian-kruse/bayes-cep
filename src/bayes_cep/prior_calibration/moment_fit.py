@@ -59,6 +59,7 @@ from typing import Self
 import numpy as np
 import pyvista as pv
 import scipy.sparse as sp
+from numpy.typing import NDArray
 
 from bayes_cep.mesh.geodesic import assemble_centroid_edge_length_graph, compute_graph_distances
 from bayes_cep.mesh.interpolation import InterpolationStrategy
@@ -97,14 +98,13 @@ class CorrelationType(StrEnum):
     COSINE = "cosine"
     SINE = "sine"
 
-    # ----------------------------------------------------------------------------------------------
     def compute(
         self,
-        first_angles: np.ndarray[tuple[int], np.dtype[np.float64]],
-        second_angles: np.ndarray[tuple[int], np.dtype[np.float64]],
+        first_angles: NDArray[np.float64],
+        second_angles: NDArray[np.float64],
         bins: np.ndarray[tuple[int], np.dtype[np.int64]],
         num_bins: int,
-    ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+    ) -> NDArray[np.float64]:
         """Compute the correlation of the angles of the pairs in every distance bin.
 
         Args:
@@ -129,7 +129,7 @@ class MomentFitSettings:
     """Parameters of the statistics and of the simulation.
 
     There are no defaults for the scientific parameters: the reference values are in
-    `single_runs.reference`.
+    `runs.shared.reference`.
 
     Attributes:
         distance_bin_edges (tuple[float, ...]): Increasing edges of the distance bins, in mesh
@@ -144,9 +144,7 @@ class MomentFitSettings:
         num_prior_samples (int): Number of prior samples per parameter pair.
         seed (int): Seed of the pairs and of the prior samples.
         correlation_type (CorrelationType): The correlation of the pairs (see the module
-            docstring). The only setting with a default: it was added after the first studies,
-            whose stored configurations do not have it, and `COSINE` reproduces them. The reference
-            configuration sets it explicitly.
+            docstring).
     """
 
     distance_bin_edges: tuple[float, ...]
@@ -157,7 +155,7 @@ class MomentFitSettings:
     concentration_weight: float
     num_prior_samples: int
     seed: int
-    correlation_type: CorrelationType = CorrelationType.COSINE
+    correlation_type: CorrelationType
 
     def __post_init__(self) -> None:
         """Validate the settings."""
@@ -245,18 +243,15 @@ class MomentFitResult:
     observed_concentration: float
     distance_bin_edges: np.ndarray
 
-    # ----------------------------------------------------------------------------------------------
     def best_parameters(self) -> tuple[float, float]:
         """The $(\\kappa, \\tau)$ of the smallest loss."""
         row, column = np.unravel_index(np.argmin(self.loss), self.loss.shape)
         return float(self.kappas[row]), float(self.taus[column])
 
-    # ----------------------------------------------------------------------------------------------
     def save(self, path: Path) -> None:
         """Write the result as one `.npz` file."""
         np.savez(path, **{field.name: getattr(self, field.name) for field in fields(self)})
 
-    # ----------------------------------------------------------------------------------------------
     @classmethod
     def load(cls, path: Path) -> Self:
         """Read a result written by `save`."""
@@ -266,7 +261,6 @@ class MomentFitResult:
         return cls(**values)
 
 
-# ==================================================================================================
 def sample_simplex_pairs(
     mesh: pv.UnstructuredGrid, settings: MomentFitSettings
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -304,14 +298,13 @@ def sample_simplex_pairs(
     )
 
 
-# ==================================================================================================
 def compute_pair_distances(
     mesh: pv.UnstructuredGrid,
-    first: np.ndarray[tuple[int], np.dtype[np.integer]],
-    second: np.ndarray[tuple[int], np.dtype[np.integer]],
+    first: NDArray[np.integer],
+    second: NDArray[np.integer],
     metric: DistanceMetric,
     sources_per_search_batch: int = 50,
-) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+) -> NDArray[np.float64]:
     """Compute the distance between the centroids of simplex pairs.
 
     Args:
@@ -344,7 +337,6 @@ def compute_pair_distances(
     return distances
 
 
-# ==================================================================================================
 def sample_distance_pairs(mesh: pv.UnstructuredGrid, settings: MomentFitSettings) -> SimplexPairs:
     """Draw random simplex pairs and assign them to distance bins.
 
@@ -361,9 +353,8 @@ def sample_distance_pairs(mesh: pv.UnstructuredGrid, settings: MomentFitSettings
     return SimplexPairs(first, second, bins)
 
 
-# ==================================================================================================
 def compute_axial_moments(
-    simplex_angles: np.ndarray[tuple[int], np.dtype[np.float64]],
+    simplex_angles: NDArray[np.float64],
     pairs: SimplexPairs,
     num_bins: int,
     correlation_type: CorrelationType,
@@ -391,13 +382,12 @@ def compute_axial_moments(
     return AxialMoments(correlation, concentration)
 
 
-# ==================================================================================================
 def _compute_cosine_correlation(
-    first_angles: np.ndarray[tuple[int], np.dtype[np.float64]],
-    second_angles: np.ndarray[tuple[int], np.dtype[np.float64]],
+    first_angles: NDArray[np.float64],
+    second_angles: NDArray[np.float64],
     bins: np.ndarray[tuple[int], np.dtype[np.int64]],
     num_bins: int,
-) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+) -> NDArray[np.float64]:
     r"""Mean of $\cos 2(\alpha - \beta)$ over the pairs of every bin.
 
     See `CorrelationType.compute`.
@@ -409,13 +399,12 @@ def _compute_cosine_correlation(
     return np.where(counts > 0, sums / np.maximum(counts, 1), np.nan)
 
 
-# ==================================================================================================
 def _compute_sine_correlation(
-    first_angles: np.ndarray[tuple[int], np.dtype[np.float64]],
-    second_angles: np.ndarray[tuple[int], np.dtype[np.float64]],
+    first_angles: NDArray[np.float64],
+    second_angles: NDArray[np.float64],
     bins: np.ndarray[tuple[int], np.dtype[np.int64]],
     num_bins: int,
-) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+) -> NDArray[np.float64]:
     r"""Circular correlation coefficient of the doubled angles of the pairs in every bin.
 
     Jammalamadaka and SenGupta (2001, Section 8.2), with $\alpha$, $\beta$ the doubled angles of
@@ -450,10 +439,9 @@ def _compute_sine_correlation(
     )
 
 
-# ==================================================================================================
 def fit_prior_parameters(
     mesh: pv.UnstructuredGrid,
-    observed_simplex_angles: np.ndarray[tuple[int], np.dtype[np.float64]],
+    observed_simplex_angles: NDArray[np.float64],
     kappas: tuple[float, ...],
     taus: tuple[float, ...],
     settings: MomentFitSettings,
@@ -508,7 +496,6 @@ def fit_prior_parameters(
     )
 
 
-# ==================================================================================================
 def _average_prior_sample_moments(
     prior: FiberAnglePrior,
     vertex_to_simplex: sp.coo_array,
@@ -534,7 +521,6 @@ def _average_prior_sample_moments(
     )
 
 
-# ==================================================================================================
 def _compute_loss(
     simulated: AxialMoments, observed: AxialMoments, settings: MomentFitSettings
 ) -> float:
@@ -550,10 +536,9 @@ def _compute_loss(
     return float(correlation_error + settings.concentration_weight * concentration_error)
 
 
-# ==================================================================================================
 def pool_losses(
     results: list[MomentFitResult],
-) -> np.ndarray[tuple[int, int], np.dtype[np.float64]]:
+) -> NDArray[np.float64]:
     """Sum the loss surfaces of several fields on their common grid.
 
     The minimum of the sum is the single pair that fits all fields best, e.g. the estimate from

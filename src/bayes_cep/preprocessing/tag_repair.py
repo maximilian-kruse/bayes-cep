@@ -6,7 +6,6 @@ small defects at the tag boundaries; the repair removes them so that every tagge
 simple boundary loop.
 
 Functions:
-    convert_unstructured_to_polydata: Triangular `UnstructuredGrid` to `PolyData`, data kept.
     remove_tag_defects: Dangling fragments, single-cell spikes on tag and body boundaries and
         mesh-wide single-neighbor cells.
 """
@@ -14,7 +13,10 @@ Functions:
 import numpy as np
 import pyvista as pv
 import trimesh
+from numpy.typing import NDArray
 from scipy.spatial import cKDTree
+
+from bayes_cep.mesh.io import convert_unstructured_to_polydata
 
 TAG_ARRAY_NAME = "anatomical_tags"
 UNTAGGED_VALUE = 0
@@ -22,30 +24,6 @@ UNTAGGED_VALUE = 0
 ORIGINAL_ID_ARRAY_NAMES = ("vtkOriginalCellIds", "vtkOriginalPointIds")
 
 
-# ==================================================================================================
-def convert_unstructured_to_polydata(mesh: pv.UnstructuredGrid) -> pv.PolyData:
-    """Convert a triangular `UnstructuredGrid` into a `PolyData` surface mesh.
-
-    Args:
-        mesh (pv.UnstructuredGrid): Grid whose cells are all triangles.
-
-    Raises:
-        ValueError: If the grid contains non-triangular cells.
-
-    Returns:
-        pv.PolyData: Same points and cells, with all point and cell data carried over.
-    """
-    if not np.all(mesh.celltypes == pv.CellType.TRIANGLE):
-        raise ValueError("Only triangular meshes are supported.")
-    polydata_mesh = pv.PolyData.from_regular_faces(mesh.points, mesh.cells.reshape(-1, 4)[:, 1:])
-    for name in mesh.point_data:
-        polydata_mesh.point_data[name] = mesh.point_data[name]
-    for name in mesh.cell_data:
-        polydata_mesh.cell_data[name] = mesh.cell_data[name]
-    return polydata_mesh
-
-
-# ==================================================================================================
 def remove_tag_defects(mesh: pv.PolyData, body_tag: int = UNTAGGED_VALUE) -> pv.PolyData:
     """Remove the small tag-boundary artifacts the tag transfer leaves behind.
 
@@ -106,7 +84,6 @@ def remove_tag_defects(mesh: pv.PolyData, body_tag: int = UNTAGGED_VALUE) -> pv.
     return cleaned_mesh.remove_unused_points()
 
 
-# --------------------------------------------------------------------------------------------------
 def _keep_largest_component_per_tag(mesh: pv.PolyData, tags: np.ndarray) -> np.ndarray:
     """Untag every cell outside the largest edge-connected component of its tag.
 
@@ -154,7 +131,6 @@ def _keep_largest_component_per_tag(mesh: pv.PolyData, tags: np.ndarray) -> np.n
     return new_tags
 
 
-# --------------------------------------------------------------------------------------------------
 def _untag_tag_spikes(mesh: pv.PolyData, tags: np.ndarray) -> np.ndarray:
     """Untag cells that share an edge with only one other cell of their own tag, to a fixed point.
 
@@ -179,7 +155,6 @@ def _untag_tag_spikes(mesh: pv.PolyData, tags: np.ndarray) -> np.ndarray:
     return tags
 
 
-# --------------------------------------------------------------------------------------------------
 def _tag_body_spikes(mesh: pv.PolyData, tags: np.ndarray) -> np.ndarray:
     """Give untagged cells joined to the body by one edge the surrounding tag, to a fixed point.
 
@@ -202,7 +177,6 @@ def _tag_body_spikes(mesh: pv.PolyData, tags: np.ndarray) -> np.ndarray:
     return tags
 
 
-# --------------------------------------------------------------------------------------------------
 def _find_differing_neighbor_tags(
     mesh: pv.PolyData, tags: np.ndarray, cell_indices: np.ndarray
 ) -> np.ndarray:
@@ -232,11 +206,10 @@ def _find_differing_neighbor_tags(
     return differing_tags
 
 
-# --------------------------------------------------------------------------------------------------
 def _count_neighbors_per_triangle(
     connectivity: np.ndarray[tuple[int, int], np.dtype[np.integer]],
     points: np.ndarray[tuple[int, int], np.dtype[np.floating]],
-) -> np.ndarray[tuple[int], np.dtype[np.integer]]:
+) -> NDArray[np.integer]:
     """Count the triangles sharing an edge with each triangle.
 
     Args:

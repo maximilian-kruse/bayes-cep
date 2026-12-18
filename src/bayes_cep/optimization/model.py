@@ -10,6 +10,7 @@ from typing import override
 import numpy as np
 from ls_bayesian.optimization.model import OptimizationModel
 from ls_bayesian.posterior.posterior import LogPosterior
+from numpy.typing import NDArray
 
 
 # ==================================================================================================
@@ -27,7 +28,6 @@ class CameronMartinPosteriorModel(OptimizationModel):
     Gauss-Newton Hessian $H_\text{GN} + \mathcal{C}^{-1}$, where $H_\text{GN}$ is the misfit part.
     """
 
-    # ----------------------------------------------------------------------------------------------
     def __init__(self, log_posterior: LogPosterior) -> None:
         r"""Wrap a `LogPosterior`.
 
@@ -38,30 +38,23 @@ class CameronMartinPosteriorModel(OptimizationModel):
         self._log_posterior = log_posterior
         self._prior = log_posterior.prior
 
-    # ----------------------------------------------------------------------------------------------
     @override
-    def evaluate_cost(
-        self, parameter_vector: np.ndarray[tuple[int], np.dtype[np.float64]]
-    ) -> float:
+    def evaluate_cost(self, parameter_vector: NDArray[np.float64]) -> float:
         return self._log_posterior.evaluate_cost(parameter_vector)
 
-    # ----------------------------------------------------------------------------------------------
     @override
-    def evaluate_gradient(
-        self, parameter_vector: np.ndarray[tuple[int], np.dtype[np.float64]]
-    ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+    def evaluate_gradient(self, parameter_vector: NDArray[np.float64]) -> NDArray[np.float64]:
         likelihood_gradient = self._log_posterior.evaluate_likelihood_gradient(parameter_vector)
         return self._prior.apply_covariance_operator(likelihood_gradient) + (
             parameter_vector - self._prior.mean_vector
         )
 
-    # ----------------------------------------------------------------------------------------------
     @override
     def evaluate_hessian_vector_product(
         self,
-        parameter_vector: np.ndarray[tuple[int], np.dtype[np.float64]],
-        direction_vector: np.ndarray[tuple[int], np.dtype[np.float64]],
-    ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+        parameter_vector: NDArray[np.float64],
+        direction_vector: NDArray[np.float64],
+    ) -> NDArray[np.float64]:
         r"""Gauss-Newton Hessian-vector product $\mathcal{C}\,H_\text{GN}\hat m + \hat m$.
 
         Symmetric positive definite in the Cameron-Martin inner product. It omits the second
@@ -72,11 +65,10 @@ class CameronMartinPosteriorModel(OptimizationModel):
         )
         return self._prior.apply_covariance_operator(misfit_product) + direction_vector
 
-    # ----------------------------------------------------------------------------------------------
     @override
     def evaluate_inner_product(
         self,
-        first_vector: np.ndarray[tuple[int], np.dtype[np.float64]],
-        second_vector: np.ndarray[tuple[int], np.dtype[np.float64]],
+        first_vector: NDArray[np.float64],
+        second_vector: NDArray[np.float64],
     ) -> float:
         return float(first_vector @ self._prior.apply_precision_operator(second_vector))

@@ -7,10 +7,9 @@ Classes:
         centroid.
 
 Note:
-    The concrete strategies are (stateless) dataclasses on purpose: `tyro` only exposes a class as
-    a selectable subcommand (e.g. `--config.problem.interpolation:linear-interpolation-strategy`)
-    in the CLI of `bcep-single` if it is a dataclass; otherwise it freezes the argument to
-    the default instance.
+    The concrete strategies are (stateless) dataclasses on purpose: a run configuration holds a
+    strategy as a field, and the JSON form of a configuration (and so its run id) encodes
+    dataclasses.
 """
 
 from abc import ABC, abstractmethod
@@ -18,6 +17,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import scipy.sparse as sp
+from numpy.typing import NDArray
 
 
 # ==================================================================================================
@@ -32,11 +32,10 @@ class InterpolationStrategy(ABC):
         assemble_matrix: Assemble the vertex-to-simplex interpolation matrix.
     """
 
-    # ----------------------------------------------------------------------------------------------
     @abstractmethod
     def assemble_matrix(
         self,
-        vertex_coordinates: np.ndarray[tuple[int, int], np.dtype[np.float64]],
+        vertex_coordinates: NDArray[np.float64],
         connectivity: np.ndarray[tuple[int, int], np.dtype[np.integer]],
     ) -> sp.coo_array:
         """Assemble the vertex-to-simplex interpolation matrix.
@@ -61,10 +60,9 @@ class LinearInterpolationStrategy(InterpolationStrategy):
     of vertices, so that vertices without a triangle do not change the shape of the matrix.
     """
 
-    # ----------------------------------------------------------------------------------------------
     def assemble_matrix(
         self,
-        vertex_coordinates: np.ndarray[tuple[int, int], np.dtype[np.float64]],
+        vertex_coordinates: NDArray[np.float64],
         connectivity: np.ndarray[tuple[int, int], np.dtype[np.integer]],
     ) -> sp.coo_array:
         """Assemble the interpolation matrix, with weight `1/3` per triangle vertex."""
@@ -81,10 +79,9 @@ class LinearInterpolationStrategy(InterpolationStrategy):
 class NearestNeighborInterpolationStrategy(InterpolationStrategy):
     """Take the value of the vertex closest to each triangle's centroid."""
 
-    # ----------------------------------------------------------------------------------------------
     def assemble_matrix(
         self,
-        vertex_coordinates: np.ndarray[tuple[int, int], np.dtype[np.float64]],
+        vertex_coordinates: NDArray[np.float64],
         connectivity: np.ndarray[tuple[int, int], np.dtype[np.integer]],
     ) -> sp.coo_array:
         """Assemble the interpolation matrix, with a single unit weight per triangle."""

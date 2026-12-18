@@ -2,12 +2,12 @@ r"""Postprocess MCMC chains that did not finish, capped at a number of samples.
 
 A chain that hit the time limit leaves its samples in `results/samples.zarr` (the store grows with
 every flush) but no summary, diagnostics or metrics, and its state is not `done`, so neither
-`report` nor `scripts/pool_mcmc_chains.py` use it. This script computes, from the first
+`report` nor `scripts/postprocess_mcmc_study.py` use it. This script computes, from the first
 `--max-samples` samples of every run, what the end of a run would have computed, with the same
 functions and the burn-in and `max_lag` of the run's `config.json`:
 
 - `<run>/capped_<N>/results/`: `PosteriorSummary` and `ChainDiagnostics` files (the format of a
-  finished run), for all vertices, `nan` at the unused ones;
+  finished run), for all vertices;
 - `<run>/capped_<N>/metrics.json`: the metrics the plots need, and the number of samples used;
 - with `--plots`, `<run>/capped_<N>/plots/` (needs the mesh and the plotting packages);
 - with `--plots-only`, only the plots, from the files of an earlier call. Copy the small
@@ -17,8 +17,8 @@ The status, the metrics and the samples of the run are not touched. A run that w
 `--max-samples` samples uses all it has; the number used is in `metrics.json`. Use the same cap
 for every chain you compare or pool.
 
-Usage: python scripts/postprocess_truncated_chains.py --max-samples 4800 [--plots | --plots-only]
-           RUN_DIR [RUN_DIR ...]
+Usage: pixi run python scripts/postprocess_truncated_chains.py --max-samples 4800
+           [--plots | --plots-only] RUN_DIR [RUN_DIR ...]
 """
 
 import argparse
@@ -26,48 +26,33 @@ import json
 from pathlib import Path
 
 import numpy as np
-from ls_bayesian.mcmc.storage import SampleStore, open_zarr_samples
+from ls_bayesian.mcmc.storage import ZarrStorage
+from pystuds.directories import RunDirectory
 
 from bayes_cep.mcmc.builder import SAMPLE_STORE_NAME
-from bayes_cep.mcmc.diagnostics import (
-    compute_axial_autocorrelation,
-    compute_axial_effective_sample_size,
+from runs.run_types.mcmc import (
+    McmcRun,
+    McmcRunConfig,
+    compute_chain_diagnostics,
+    compute_posterior_summary,
 )
-from bayes_cep.statistics.axial_statistics import (
-    compute_axial_mean_and_variance,
-    compute_standard_deviation_degrees,
-)
-from bayes_cep.statistics.vertex_selection import ColumnSelectedSampleStore, scatter_to_vertices
-from single_runs.inference import load_used_vertex_mask
-from single_runs.mcmc import ChainDiagnostics, PosteriorSummary
-from single_runs.mcmc_stored_laplace import StoredLaplaceMcmcRun
+from runs.shared.project import PROJECT
 
 
-# ==================================================================================================
-class CappedSampleStore:
-    """The first `num_samples` rows of a sample store; nothing is copied."""
-
-    def __init__(self, base: SampleStore, num_samples: int) -> None:
-        self._base = base
-        self.shape = (num_samples, base.shape[1])
-
-    def __getitem__(self, key: slice, /) -> np.ndarray:
-        start, stop, step = key.indices(self.shape[0])
-        return self._base[start:stop:step]
+def load_run(run_dir: Path) -> McmcRun:
+    """The MCMC run of a run directory, rebuilt from its recorded configuration."""
+    config = McmcRunConfig.from_json_dict(RunDirectory(run_dir).read_config())
+    return McmcRun(config, PROJECT, write_to_console=False)
 
 
-# ==================================================================================================
 def postprocess_run(run_dir: Path, max_samples: int, output_name: str) -> Path:
-    """Summary, diagnostics and metrics of the first `max_samples` samples of a run."""
-    run = StoredLaplaceMcmcRun(
-        StoredLaplaceMcmcRun.config_type.from_json_dict(
-            json.loads((run_dir / "config.json").read_text())
-        )
-    )
-    config = run.config
-    settings = config.diagnostics
-    chain = open_zarr_samples(run_dir / "results" / SAMPLE_STORE_NAME)
-    num_written, num_vertices = chain.shape
+    """Summary, diagnostics and metrics of the first `max_samples` samples of a run.
+
+    The samples are read into memory (`max_samples` times the number of vertices doubles).
+    """
+    settings = load_run(run_dir).config.diagnostics
+    store = ZarrStorage.open_samples(run_dir / "results" / SAMPLE_STORE_NAME)
+    num_written = store.shape[0]
     num_used = min(max_samples, num_written)
     num_kept = num_used - settings.burn_in
     if num_kept < 2 * settings.max_lag + 2:
@@ -77,38 +62,16 @@ def postprocess_run(run_dir: Path, max_samples: int, output_name: str) -> Path:
         )
     print(f"{run_dir.name}: {num_written} samples written, using {num_used}")
 
-    used_indices = np.flatnonzero(load_used_vertex_mask(config.problem))
-    capped = CappedSampleStore(chain, num_used)
-    selected = ColumnSelectedSampleStore(capped, used_indices)
-
-    axial_mean, axial_variance = compute_axial_mean_and_variance(selected, settings.burn_in)
-    result = compute_axial_effective_sample_size(selected, settings.max_lag, settings.burn_in)
-    summary = PosteriorSummary(
-        axial_mean=scatter_to_vertices(axial_mean, used_indices, num_vertices),
-        axial_variance=scatter_to_vertices(axial_variance, used_indices, num_vertices),
-    )
-    indices = np.array(settings.plotted_components, dtype=np.int64)
-    traces = np.asarray(chain.get_orthogonal_selection((slice(None), indices)))[:num_used]
-    diagnostics = ChainDiagnostics(
-        effective_sample_size=scatter_to_vertices(
-            result.effective_sample_size, used_indices, num_vertices
-        ),
-        integrated_autocorrelation_time=scatter_to_vertices(
-            result.integrated_autocorrelation_time, used_indices, num_vertices
-        ),
-        truncated=scatter_to_vertices(result.truncated, used_indices, num_vertices, fill_value=False),
-        component_indices=indices,
-        component_traces=traces,
-        component_autocorrelation=compute_axial_autocorrelation(
-            traces, settings.max_lag, settings.burn_in
-        ),
-    )
+    chain = np.asarray(store[:num_used], dtype=np.float64)
+    summary = compute_posterior_summary(chain, settings.burn_in, block_size=chain.shape[0])
+    diagnostics = compute_chain_diagnostics(chain, settings)
     output = run_dir / output_name
     results_dir = output / "results"
     results_dir.mkdir(parents=True, exist_ok=True)
     summary.save(results_dir)
     diagnostics.save(results_dir)
-    std_degrees = compute_standard_deviation_degrees(summary.axial_variance)[used_indices]
+    std_degrees = np.degrees(summary.axial_std)
+    effective_sample_size = diagnostics.effective_sample_size
     metrics = {
         "num_samples_used": num_used,
         "num_samples_written": num_written,
@@ -116,40 +79,28 @@ def postprocess_run(run_dir: Path, max_samples: int, output_name: str) -> Path:
         "max_lag": settings.max_lag,
         "posterior_std_mean_deg": float(np.mean(std_degrees)),
         "posterior_std_max_deg": float(np.max(std_degrees)),
-        "effective_sample_size_min": float(np.nanmin(result.effective_sample_size)),
-        "effective_sample_size_median": float(np.nanmedian(result.effective_sample_size)),
-        "autocorrelation_time_median": float(
-            np.nanmedian(result.integrated_autocorrelation_time)
-        ),
-        "autocorrelation_time_max": float(np.nanmax(result.integrated_autocorrelation_time)),
-        "fraction_truncated": float(result.truncated.mean()),
-        "num_used_vertices": int(used_indices.size),
+        "effective_sample_size_min": float(np.nanmin(effective_sample_size)),
+        "effective_sample_size_median": float(np.nanmedian(effective_sample_size)),
+        "autocorrelation_time_median": float(np.nanmedian(diagnostics.autocorrelation_time)),
+        "autocorrelation_time_max": float(np.nanmax(diagnostics.autocorrelation_time)),
     }
     (output / "metrics.json").write_text(json.dumps(metrics, indent=2))
     print(
         f"  ESS min {metrics['effective_sample_size_min']:.1f}, median "
         f"{metrics['effective_sample_size_median']:.1f}, tau max "
-        f"{metrics['autocorrelation_time_max']:.1f}, truncated "
-        f"{100 * metrics['fraction_truncated']:.1f} %"
+        f"{metrics['autocorrelation_time_max']:.1f}"
     )
     return output
 
 
-# ==================================================================================================
 def plot_run(run_dir: Path, output_name: str) -> None:
     """Plots of the files of an earlier call."""
     output = run_dir / output_name
-    run = StoredLaplaceMcmcRun(
-        StoredLaplaceMcmcRun.config_type.from_json_dict(
-            json.loads((run_dir / "config.json").read_text())
-        )
-    )
     metrics = json.loads((output / "metrics.json").read_text())
-    run.render_report(output / "plots", output / "results", metrics)
+    load_run(run_dir).render_report(output / "plots", output / "results", metrics)
     print(f"{run_dir.name}: plots in {output / 'plots'}")
 
 
-# ==================================================================================================
 def main() -> None:
     """Postprocess the given runs."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])

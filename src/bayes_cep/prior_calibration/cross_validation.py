@@ -13,6 +13,7 @@ Functions:
 from dataclasses import dataclass
 
 import numpy as np
+from numpy.typing import NDArray
 
 
 # ==================================================================================================
@@ -40,7 +41,6 @@ class HeldOutSplitSettings:
         if not 0 <= self.fold_index < self.num_folds:
             raise ValueError(f"fold_index must be in [0, {self.num_folds}), got {self.fold_index}.")
 
-    # ----------------------------------------------------------------------------------------------
     def split(
         self, num_observations: int
     ) -> tuple[
@@ -70,9 +70,8 @@ class HeldOutSplitSettings:
         return training, held_out
 
 
-# ==================================================================================================
 def compute_gaussian_negative_log_predictive(
-    residuals: np.ndarray[tuple[int], np.dtype[np.float64]], noise_variance: float
+    residuals: NDArray[np.float64], noise_variance: float
 ) -> float:
     r"""Mean negative log density of held-out observations given a point prediction.
 

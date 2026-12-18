@@ -6,7 +6,6 @@ log-likelihood of the forward-mapped parameter, $\Phi(m) = \Phi(F(m))$.
 
 Classes:
     LikelihoodTargetMeasure: `DifferentiableTargetMeasure` for $\Phi$, from a `LogPosterior`.
-    PriorGaussianMeasure: `GaussianMeasure` for the prior, from a `GaussianPrior`.
     LowRankGaussianMeasure: `GaussianMeasure` for a low-rank Gaussian such as a Laplace
         approximation, from a `LowRankGaussian`.
 """
@@ -16,8 +15,8 @@ from typing import override
 import numpy as np
 from ls_bayesian.lowrank.gaussian import LowRankGaussian
 from ls_bayesian.mcmc.measures import DifferentiableTargetMeasure, GaussianMeasure
-from ls_bayesian.posterior import interfaces
 from ls_bayesian.posterior.posterior import LogPosterior
+from numpy.typing import NDArray
 
 
 # ==================================================================================================
@@ -32,71 +31,17 @@ class LikelihoodTargetMeasure(DifferentiableTargetMeasure):
     further transformation is needed here.
     """
 
-    # ----------------------------------------------------------------------------------------------
     def __init__(self, log_posterior: LogPosterior) -> None:
         """Wrap a `LogPosterior`; only its likelihood contribution is ever evaluated."""
         self._log_posterior = log_posterior
 
-    # ----------------------------------------------------------------------------------------------
     @override
-    def evaluate_potential(self, state: np.ndarray[tuple[int], np.dtype[np.float64]]) -> float:
+    def evaluate_potential(self, state: NDArray[np.float64]) -> float:
         return self._log_posterior.evaluate_likelihood_cost(state)
 
-    # ----------------------------------------------------------------------------------------------
     @override
-    def evaluate_gradient(
-        self, state: np.ndarray[tuple[int], np.dtype[np.float64]]
-    ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+    def evaluate_gradient(self, state: NDArray[np.float64]) -> NDArray[np.float64]:
         return self._log_posterior.evaluate_likelihood_gradient(state)
-
-
-# ==================================================================================================
-class PriorGaussianMeasure(GaussianMeasure):
-    r"""The prior $\mathcal N(\bar m, C)$ as a `GaussianMeasure`, by delegation to a
-    `GaussianPrior`, following the same decoupling pattern as
-    [`FiberAnglePrior`][bayes_cep.model.prior.FiberAnglePrior].
-
-    `evaluate_negative_log_density` is inherited: it is concrete in terms of `mean` and
-    `apply_precision_operator`.
-    """
-
-    # ----------------------------------------------------------------------------------------------
-    def __init__(self, prior: interfaces.GaussianPrior) -> None:
-        """Wrap the same `GaussianPrior` the `LogPosterior` was built with."""
-        self._prior = prior
-
-    # ----------------------------------------------------------------------------------------------
-    @property
-    @override
-    def mean(self) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
-        return self._prior.mean_vector
-
-    # ----------------------------------------------------------------------------------------------
-    @property
-    @override
-    def random_vector_size(self) -> int:
-        return self._prior.random_vector_size
-
-    # ----------------------------------------------------------------------------------------------
-    @override
-    def apply_covariance_factorization(
-        self, random_vector: np.ndarray[tuple[int], np.dtype[np.float64]]
-    ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
-        return self._prior.apply_covariance_factorization(random_vector)
-
-    # ----------------------------------------------------------------------------------------------
-    @override
-    def apply_covariance_operator(
-        self, vector: np.ndarray[tuple[int], np.dtype[np.float64]]
-    ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
-        return self._prior.apply_covariance_operator(vector)
-
-    # ----------------------------------------------------------------------------------------------
-    @override
-    def apply_precision_operator(
-        self, vector: np.ndarray[tuple[int], np.dtype[np.float64]]
-    ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
-        return self._prior.apply_precision_operator(vector)
 
 
 # ==================================================================================================
@@ -112,48 +57,35 @@ class LowRankGaussianMeasure(GaussianMeasure):
     application of the prior precision.
     """
 
-    # ----------------------------------------------------------------------------------------------
     def __init__(self, gaussian: LowRankGaussian) -> None:
         """Wrap `gaussian`, whose reference covariance must be the covariance of the prior that
         serves as reference measure of the model."""
         self._gaussian = gaussian
 
-    # ----------------------------------------------------------------------------------------------
     @property
     @override
-    def mean(self) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+    def mean(self) -> NDArray[np.float64]:
         return self._gaussian.mean
 
-    # ----------------------------------------------------------------------------------------------
     @property
     @override
     def random_vector_size(self) -> int:
         return self._gaussian.random_vector_size
 
-    # ----------------------------------------------------------------------------------------------
     @override
     def apply_covariance_factorization(
-        self, random_vector: np.ndarray[tuple[int], np.dtype[np.float64]]
-    ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+        self, random_vector: NDArray[np.float64]
+    ) -> NDArray[np.float64]:
         return self._gaussian.apply_covariance_factorization(random_vector)
 
-    # ----------------------------------------------------------------------------------------------
     @override
-    def apply_covariance_operator(
-        self, vector: np.ndarray[tuple[int], np.dtype[np.float64]]
-    ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+    def apply_covariance_operator(self, vector: NDArray[np.float64]) -> NDArray[np.float64]:
         return self._gaussian.apply_covariance_operator(vector)
 
-    # ----------------------------------------------------------------------------------------------
     @override
-    def apply_precision_operator(
-        self, vector: np.ndarray[tuple[int], np.dtype[np.float64]]
-    ) -> np.ndarray[tuple[int], np.dtype[np.float64]]:
+    def apply_precision_operator(self, vector: NDArray[np.float64]) -> NDArray[np.float64]:
         return self._gaussian.apply_precision_operator(vector)
 
-    # ----------------------------------------------------------------------------------------------
     @override
-    def evaluate_negative_log_density(
-        self, state: np.ndarray[tuple[int], np.dtype[np.float64]]
-    ) -> float:
+    def evaluate_negative_log_density(self, state: NDArray[np.float64]) -> float:
         return self._gaussian.evaluate_cost(state)

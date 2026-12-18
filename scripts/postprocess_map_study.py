@@ -1,6 +1,6 @@
 """Plots that summarize a MAP study: heatmaps over the prior parameters and run comparisons.
 
-Reads `<study>/summary/run_table.parquet` (written by `bcep-study collect`) and the run directories
+Reads `<study>/summary/run_table.csv` (written by `bcep-study collect`) and the run directories
 of the study, and writes into `<study>/summary/`:
 
 - `metrics_summary.csv`: for every preprocessing run (data set) and prior, the mean, minimum and
@@ -15,12 +15,14 @@ of the study, and writes into `<study>/summary/`:
   runs of all initial guesses of one prior and data set in one figure; without one, the runs of all
   priors of one data set.
 
-Only runs in the state `done` are used.
+Only runs in the state `done` are used. The study must sweep `problem.data_dir` (over the results
+directories of the preprocessing runs), `problem.prior.kappa` and `problem.prior.tau`.
 
-Usage: python scripts/postprocess_map_study.py STUDY_DIR [--raw-dir DIR] [--data-root DIR]
+Usage: pixi run python scripts/postprocess_map_study.py STUDY_DIR [--mesh-path FILE]
+    [--data-root DIR]
 
-The configurations of a study that ran on a cluster name directories there. `--raw-dir` replaces the
-raw data directory, and `--data-root` is a directory holding the preprocessing runs (`<run id>/
+The configurations of a study that ran on a cluster may name files there. `--mesh-path` replaces
+the mesh of the runs, and `--data-root` is a directory holding the preprocessing runs (`<run id>/
 results`), used when the data directory of a run does not exist.
 """
 
@@ -30,14 +32,21 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from pystuds.directories import CONFIG_RECORD, StudyDirectory
 
-from bayes_cep.run.directories import CONFIG_RECORD, StudyDirectory
-from bayes_cep.statistics.axial_error_metrics import ERROR_THRESHOLDS_DEGREES
+from bayes_cep.mesh.io import load_pyvista_mesh
+from bayes_cep.mesh.topology import get_triangle_connectivity
+from bayes_cep.statistics.axial_error_metrics import (
+    ERROR_THRESHOLDS_DEGREES,
+    compute_empirical_cdf,
+)
 from bayes_cep.statistics.axial_statistics import compute_axial_data_diff
-from bayes_cep.visualization.curve_plots import plot_error_cdf, plot_optimization_histories
-from bayes_cep.visualization.summary_plots import plot_parameter_heatmap
-from single_runs.data import PreprocessedData, RawDataDirectory
-from single_runs.map import MapResults, MapRunConfig
+from bayes_cep.visualization.heatmap_plots import TablePanel
+from bayes_cep.visualization.line_plots import Line, LinePanel
+from bayes_cep.visualization.panel_plots import plot_panels
+from runs.run_types.map import MapResults, MapRunConfig
+from runs.shared.preprocessed_data import PreprocessedData
+from runs.shared.project import PROJECT
 
 KAPPA = "problem.prior.kappa"
 TAU = "problem.prior.tau"
@@ -78,15 +87,17 @@ SEED_HEATMAPS = (
 )
 
 
-# ==================================================================================================
 def main() -> None:
     """Write the heatmaps and the run comparisons of the study given on the command line."""
     arguments = _parse_arguments()
     study = StudyDirectory(arguments.study_dir)
-    table = pd.read_parquet(study.summary_dir / "run_table.parquet")
+    table = pd.read_csv(study.summary_dir / "run_table.csv")
     done = table[table["state"] == "done"]
     if done.empty:
         raise SystemExit("The study has no run in the state done.")
+    missing = {DATA_DIR, KAPPA, TAU} - set(done.columns)
+    if missing:
+        raise SystemExit(f"The study must sweep {sorted(missing)}; the run table has no column.")
     has_seeds = SEED in done.columns
     (study.summary_dir / "comparison").mkdir(exist_ok=True)
     _write_metrics_summary(done, study.summary_dir / "metrics_summary.csv", has_seeds)
@@ -103,17 +114,17 @@ def main() -> None:
                 values[taus.index(tau), kappas.index(kappa)] = _reduce(
                     prior_group[column], reduction
                 )
-            plot_parameter_heatmap(
+            table_panel = TablePanel(
                 values,
-                taus,
-                kappas,
-                "tau",
-                "kappa",
-                label,
-                study.summary_dir / f"heatmap_{data_label}_{file_part}.pdf",
+                np.asarray(kappas, dtype=np.float64),
+                np.asarray(taus, dtype=np.float64),
                 title=data_label,
-                log_scale=log_scale,
+                x_label="kappa",
+                y_label="tau",
+                color_label=label,
+                log_color=log_scale,
             )
+            plot_panels([table_panel], study.summary_dir / f"heatmap_{data_label}_{file_part}.pdf")
 
     if has_seeds:
         for (data_dir, kappa, tau), group in done.groupby([DATA_DIR, KAPPA, TAU]):
@@ -144,13 +155,10 @@ def main() -> None:
     print(f"Wrote the plots into {study.summary_dir}")
 
 
-# --------------------------------------------------------------------------------------------------
 def _parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("study_dir", type=Path, help="The directory of the study.")
-    parser.add_argument(
-        "--raw-dir", type=Path, default=None, help="Replaces the raw data directory."
-    )
+    parser.add_argument("--mesh-path", type=Path, default=None, help="Replaces the mesh file.")
     parser.add_argument(
         "--data-root",
         type=Path,
@@ -160,7 +168,6 @@ def _parse_arguments() -> argparse.Namespace:
     return parser.parse_args()
 
 
-# --------------------------------------------------------------------------------------------------
 def _write_metrics_summary(done: pd.DataFrame, path: Path, has_seeds: bool) -> None:
     """Write the mean, minimum and maximum over the seeds of every numeric metric, per data set and
     prior."""
@@ -176,7 +183,6 @@ def _write_metrics_summary(done: pd.DataFrame, path: Path, has_seeds: bool) -> N
     summary.reset_index().to_csv(path, index=False)
 
 
-# --------------------------------------------------------------------------------------------------
 def _reduce(values: pd.Series, reduction: str) -> float:
     """Reduce the values of the seeds of one prior to one number."""
     finite = values[np.isfinite(values)]
@@ -192,15 +198,14 @@ def _reduce(values: pd.Series, reduction: str) -> float:
     raise ValueError(f"Unknown reduction {reduction!r}.")
 
 
-# --------------------------------------------------------------------------------------------------
 def _resolve_data_dir(data_dir: Path, data_root: Path | None) -> Path:
     """The directory with the preprocessed data, looked up in `data_root` if it does not exist."""
+    data_dir = PROJECT.resolve_path(data_dir)
     if data_dir.exists() or data_root is None:
         return data_dir
     return data_root / data_dir.parent.name / data_dir.name
 
 
-# --------------------------------------------------------------------------------------------------
 def _data_label(data_dir: Path, data_root: Path | None) -> str:
     """Name a preprocessing run by its number of observations and noise variance if its
     configuration can be read, else by the name of its directory."""
@@ -212,7 +217,6 @@ def _data_label(data_dir: Path, data_root: Path | None) -> str:
     return data_dir.parent.name
 
 
-# --------------------------------------------------------------------------------------------------
 def _plot_comparison(
     study: StudyDirectory,
     group: pd.DataFrame,
@@ -231,10 +235,11 @@ def _plot_comparison(
         config = MapRunConfig.from_json_dict(json.loads((run_path / CONFIG_RECORD).read_text()))
         results = MapResults.load(run_path / "results")
         if not errors:
-            raw_dir = arguments.raw_dir or config.problem.raw_dir
-            mesh = RawDataDirectory.from_configured_path(raw_dir).load_mesh()
+            mesh = load_pyvista_mesh(
+                arguments.mesh_path or PROJECT.resolve_path(config.problem.mesh_path)
+            )
             to_simplices = config.problem.interpolation.assemble_matrix(
-                mesh.points, np.asarray(mesh.cells).reshape(-1, 4)[:, 1:]
+                mesh.points, get_triangle_connectivity(mesh)
             )
             ground_truth_simplices = to_simplices @ data.ground_truth
         difference = compute_axial_data_diff(
@@ -244,19 +249,34 @@ def _plot_comparison(
         losses.append(results.loss_history)
         gradient_norms.append(results.gradient_norm_history)
     name = f"{_data_label(data_dir, arguments.data_root)}{name_suffix}"
-    plot_error_cdf(
-        errors,
-        labels,
-        study.summary_dir / "comparison" / f"{name}_error_cdf.pdf",
-        ERROR_THRESHOLDS_DEGREES,
-        title,
+    comparison_dir = study.summary_dir / "comparison"
+    cdf_lines = []
+    for error, label in zip(errors, labels, strict=True):
+        sorted_error, fraction = compute_empirical_cdf(error)
+        cdf_lines.append(Line(sorted_error, fraction, label))
+    line_panel = LinePanel(
+        cdf_lines,
+        title=title,
+        x_label="absolute axial error [deg]",
+        y_label="fraction of simplices below",
+        vertical_lines={
+            f"{threshold:g} deg": float(threshold) for threshold in ERROR_THRESHOLDS_DEGREES
+        },
     )
-    plot_optimization_histories(
-        losses,
-        gradient_norms,
-        labels,
-        study.summary_dir / "comparison" / f"{name}_optimization_history.pdf",
-        title,
+    plot_panels([line_panel], comparison_dir / f"{name}_error_cdf.pdf")
+    history_panels = []
+    for run_histories, y_label in ((losses, "loss"), (gradient_norms, "gradient norm")):
+        lines = [
+            Line(np.arange(history.size, dtype=np.float64), history, label)
+            for history, label in zip(run_histories, labels, strict=True)
+        ]
+        history_panels.append(LinePanel(lines, x_label="iteration", y_label=y_label, log_y=True))
+    plot_panels(
+        history_panels,
+        comparison_dir / f"{name}_optimization_history.pdf",
+        max_num_columns=2,
+        panel_size=(5.0, 4.0),
+        title=title,
     )
 
 

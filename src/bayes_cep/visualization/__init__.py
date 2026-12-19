@@ -12,6 +12,8 @@ own: a plot of panels with the path `None` returns the figure for display, and
 Modules:
     plot_style: `PlotStyle`, the colors and sizes of the matplotlib plots (seaborn-like, without
         seaborn).
+    plot_labels: Axis labels and titles in the notation of the documentation (symbols of
+        the prior parameters, the noise variance, the parameter, ...), defined once.
     panel_plots: The grid of panels that `plot_panels` writes, and the `Panel` they all provide.
     line_plots: Panels of lines.
     scatter_plots: Scatter panels.

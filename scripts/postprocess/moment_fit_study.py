@@ -58,7 +58,7 @@ def main() -> None:
         build_loss_surface_panel(result.loss, first.kappas, first.taus, label)
         for label, result in results.items()
     ]
-    panels.append(build_loss_surface_panel(pooled, first.kappas, first.taus, "sum of all"))
+    panels.append(build_loss_surface_panel(pooled, first.kappas, first.taus, "Sum of all"))
     plot_panels(panels, study.summary_dir / "prior_calibration_loss_surfaces.pdf")
     print(f"Wrote the summary into {study.summary_dir}")
 

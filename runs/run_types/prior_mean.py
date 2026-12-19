@@ -32,6 +32,7 @@ from bayes_cep.preprocessing.synthetic_observations import (
     ObservationSamplingSettings,
     generate_synthetic_observations,
 )
+from bayes_cep.visualization import plot_labels
 from bayes_cep.visualization.line_plots import Line, LinePanel
 from bayes_cep.visualization.panel_plots import plot_panels
 from runs.shared.records import ArrayRecord, describe_array
@@ -131,13 +132,13 @@ class PriorMeanRun(Run[PriorMeanRunConfig]):
         angles_degrees = np.degrees(results.candidate_angles)
         best = int(np.argmin(results.candidate_misfits))
         lines = [
-            Line(angles_degrees, results.candidate_misfits, "candidates", "o-"),
-            Line(angles_degrees[[best]], results.candidate_misfits[[best]], "best", "r*"),
+            Line(angles_degrees, results.candidate_misfits, "Candidates", "o-"),
+            Line(angles_degrees[[best]], results.candidate_misfits[[best]], "Best", "r*"),
         ]
         line_panel = LinePanel(
             lines,
-            x_label="constant angle [deg]",
-            y_label="squared misfit of the observations",
+            x_label=plot_labels.CONSTANT_PRIOR_MEAN,
+            y_label=plot_labels.SQUARED_MISFIT,
             log_y=True,
             vertical_lines={
                 "zero prior mean": 0.0,

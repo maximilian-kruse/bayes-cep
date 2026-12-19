@@ -8,6 +8,11 @@ Functions:
     read_done_runs: The runs of a study in the state done, from its run table.
     locate_data_dir: The directory with the preprocessed data of a run, also on another machine.
     read_preprocessing_config: The stored configuration of the preprocessing run of a data set.
+    label_data_set: A short name of a data set (preprocessing run), from its observations.
+    read_heldout_scores: The held-out score of every (data set, kappa, tau) of a cross-validation
+        study.
+    rank_priors: The pairs of kappa and tau ordered by the mean of a column.
+    find_best_seed_run_id: The run of one prior with the lowest final loss.
     pivot_over_prior_grid: Values of runs on the (tau, kappa) grid.
     plot_prior_grid: Heatmap of the values on the (tau, kappa) grid.
 """
@@ -21,6 +26,7 @@ import pandas as pd
 from numpy.typing import NDArray
 from pystuds.directories import CONFIG_RECORD, StudyDirectory
 
+from bayes_cep.visualization import plot_labels
 from bayes_cep.visualization.heatmap_plots import TablePanel
 from bayes_cep.visualization.panel_plots import plot_panels
 from runs.shared.project import PROJECT
@@ -28,6 +34,7 @@ from runs.shared.project import PROJECT
 KAPPA_COLUMN = "problem.prior.kappa"
 TAU_COLUMN = "problem.prior.tau"
 DATA_DIR_COLUMN = "problem.data_dir"
+SEED_COLUMN = "initial_guess.seed"
 
 
 def read_done_runs(study: StudyDirectory, required_columns: frozenset[str]) -> pd.DataFrame:
@@ -138,9 +145,99 @@ def plot_prior_grid(
         np.asarray(kappas, dtype=np.float64),
         np.asarray(taus, dtype=np.float64),
         title=title,
-        x_label="kappa",
-        y_label="tau",
+        x_label=plot_labels.KAPPA,
+        y_label=plot_labels.TAU,
         color_label=color_label,
         log_color=log_color,
     )
     plot_panels([table_panel], path)
+
+
+def label_data_set(data_dir: Path, data_root: Path | None) -> str:
+    """Name a preprocessing run by its number of observations and noise variance if its
+    configuration can be read, else by the name of its directory.
+
+    Args:
+        data_dir (Path): `problem.data_dir` of a run.
+        data_root (Path | None): See `locate_data_dir`.
+
+    Returns:
+        str: E.g. `n1000_var0.001`.
+    """
+    config = read_preprocessing_config(data_dir, data_root)
+    observations = {} if config is None else config.get("observations", {})
+    if observations:
+        return f"n{observations['num_observations']}_var{observations['noise_variance']:g}"
+    return data_dir.parent.name
+
+
+def read_heldout_scores(study: StudyDirectory) -> pd.DataFrame:
+    """The held-out score of every (data set, kappa, tau) of a cross-validation study.
+
+    The runs of the study are MAP runs with a held-out `split`; the score of a pair is the mean over
+    its folds. A pair that misses a fold is left out, as it is not comparable with the others.
+
+    Args:
+        study (StudyDirectory): A cross-validation study on which `bcep-study collect` ran.
+
+    Returns:
+        pd.DataFrame: One row per pair with `DATA_DIR_COLUMN`, `KAPPA_COLUMN`, `TAU_COLUMN`,
+            `mean_negative_log_predictive` (lower is better), `mean_heldout_rmse` and `num_folds`.
+    """
+    folds = read_done_runs(
+        study,
+        frozenset({DATA_DIR_COLUMN, KAPPA_COLUMN, TAU_COLUMN, "heldout_negative_log_predictive"}),
+    )
+    per_pair = folds.groupby([DATA_DIR_COLUMN, KAPPA_COLUMN, TAU_COLUMN]).agg(
+        mean_negative_log_predictive=("heldout_negative_log_predictive", "mean"),
+        mean_heldout_rmse=("heldout_rmse", "mean"),
+        num_folds=("run_id", "count"),
+    )
+    return per_pair[per_pair["num_folds"] == per_pair["num_folds"].max()].reset_index()
+
+
+def rank_priors(runs: pd.DataFrame, score_column: str) -> pd.Series:
+    """The priors of one data set ordered by the mean of `score_column`, the lowest first.
+
+    Args:
+        runs (pd.DataFrame): Runs of one data set, with `KAPPA_COLUMN`, `TAU_COLUMN` and
+            `score_column`; several runs of a pair (e.g. of initial guesses) are averaged, and
+            non-finite values are ignored.
+        score_column (str): The column to minimize, e.g. `error_mean_deg`.
+
+    Returns:
+        pd.Series: The mean score, indexed by `(kappa, tau)`. The first index is the best prior,
+            the last the worst.
+
+    Raises:
+        ValueError: If no run has a finite score.
+    """
+    finite = runs[np.isfinite(runs[score_column])]
+    if finite.empty:
+        raise ValueError(f"No run has a finite {score_column}.")
+    return finite.groupby([KAPPA_COLUMN, TAU_COLUMN])[score_column].mean().sort_values()
+
+
+def find_best_seed_run_id(runs: pd.DataFrame, kappa: float, tau: float) -> str:
+    """The run of one prior with the lowest final loss, i.e. the best optimum found.
+
+    The runs of a prior differ in their initial guess and optimize the same posterior, so their
+    final losses are comparable (those of different priors are not), and no ground truth is needed.
+
+    Args:
+        runs (pd.DataFrame): Runs of one data set, with `KAPPA_COLUMN`, `TAU_COLUMN`, `loss_final`
+            and `run_id`.
+        kappa (float): Kappa of the prior.
+        tau (float): Tau of the prior.
+
+    Returns:
+        str: The run id.
+
+    Raises:
+        ValueError: If the prior has no run with a finite final loss.
+    """
+    of_prior = runs[(runs[KAPPA_COLUMN] == kappa) & (runs[TAU_COLUMN] == tau)]
+    finite = of_prior[np.isfinite(of_prior["loss_final"])]
+    if finite.empty:
+        raise ValueError(f"No run of kappa {kappa:g}, tau {tau:g} has a finite final loss.")
+    return str(finite.loc[finite["loss_final"].idxmin(), "run_id"])

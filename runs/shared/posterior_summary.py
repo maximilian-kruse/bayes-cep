@@ -68,11 +68,11 @@ def plot_axial_posterior_summary(
         std_file_name (str): File name of the plot of the standard deviation.
     """
     mean_panels = [
-        build_axial_angle_panel(mesh, ground_truth, "ground truth"),
+        build_axial_angle_panel(mesh, ground_truth, "Ground truth"),
         build_axial_angle_panel(mesh, summary.axial_mean, mean_title),
     ]
     plot_fields(mean_panels, plots / mean_file_name)
     std_panel = FieldPanel(
-        mesh, np.degrees(summary.axial_std), std_title, "axial standard deviation [deg]"
+        mesh, np.degrees(summary.axial_std), std_title, "Axial standard deviation [deg]"
     )
     plot_fields([std_panel], plots / std_file_name)

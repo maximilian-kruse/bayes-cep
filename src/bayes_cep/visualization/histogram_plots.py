@@ -20,14 +20,14 @@ class HistogramPanel:
     Attributes:
         values (np.ndarray): Values, shape `(num_values,)`; non-finite entries are ignored.
         x_label (str): Label of the horizontal axis. Defaults to none.
-        y_label (str): Label of the vertical axis. Defaults to `"count"`.
+        y_label (str): Label of the vertical axis. Defaults to `"Count"`.
         title (str): Title of the panel. Defaults to none.
         num_bins (int): Number of bins. Defaults to 50.
     """
 
     values: NDArray[np.float64]
     x_label: str = ""
-    y_label: str = "count"
+    y_label: str = "Count"
     title: str = ""
     num_bins: int = 50
 

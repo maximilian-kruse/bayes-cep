@@ -130,7 +130,7 @@ MCMC_PRECONDITIONED_STEP_WIDTH = 0.05
 # the rank is at most the number of observations (1000); the log shows the smallest kept
 # eigenvalue, and directions beyond it are not corrected. With 200 it is still above 1.
 LAPLACE_NUM_EIGENVALUES = 500
-LAPLACE_OVERSAMPLING = 20
+LAPLACE_OVERSAMPLING = 10
 LAPLACE_MINIMUM_EIGENVALUE = 1e-6
 LAPLACE_NUM_SAMPLES = 1000
 

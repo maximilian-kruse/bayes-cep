@@ -29,7 +29,7 @@ INTERACTIVE_WINDOW_SCALE = 0.65  # of `WINDOW_SIZE`, per panel; files keep the f
 VECTOR_SUFFIXES = (".pdf", ".svg", ".eps", ".ps")
 TITLE_FONT_SIZE = 10
 MARKER_POINT_SIZE = 18
-ANGLE_NAME = "angle [rad]"
+ANGLE_NAME = "Angle [rad]"
 ANGLE_RANGE = (-np.pi / 2, np.pi / 2)
 
 
@@ -58,7 +58,7 @@ class FieldPanel:
     mesh: pv.DataSet
     values: NDArray[np.float64]
     title: str
-    name: str = "value"
+    name: str = "Value"
     cmap: str = "viridis"
     clim: tuple[float, float] | None = None
     num_colors: int | None = None

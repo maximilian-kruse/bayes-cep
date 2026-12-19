@@ -294,50 +294,50 @@ class McmcRun(Run[McmcRunConfig]):
             data.ground_truth,
             summary,
             plots,
-            mean_title="posterior mean",
+            mean_title="Posterior mean",
             mean_file_name=POSTERIOR_MEAN_PLOT_FILE_NAME,
-            std_title="axial posterior standard deviation, mean "
+            std_title="Axial posterior standard deviation, mean "
             f"{metrics['posterior_std_mean_deg']:.3g} deg",
             std_file_name=POSTERIOR_STD_PLOT_FILE_NAME,
         )
         for values, title, name, file_name in (
             (
                 diagnostics.effective_sample_size,
-                f"effective sample size, minimum {metrics['effective_sample_size_min']:.3g}",
-                "effective sample size",
+                f"Effective sample size, minimum {metrics['effective_sample_size_min']:.3g}",
+                "Effective sample size",
                 EFFECTIVE_SAMPLE_SIZE_MAP_PLOT_FILE_NAME,
             ),
             (
                 diagnostics.autocorrelation_time,
-                "integrated autocorrelation time [samples], maximum "
+                "Integrated autocorrelation time [samples], maximum "
                 f"{metrics['autocorrelation_time_max']:.3g}",
-                "autocorrelation time",
+                "Autocorrelation time",
                 AUTOCORRELATION_TIME_MAP_PLOT_FILE_NAME,
             ),
         ):
             plot_fields([FieldPanel(mesh, values, title, name)], plots / file_name)
         histogram_panel = HistogramPanel(
             diagnostics.effective_sample_size,
-            "effective sample size",
-            y_label="number of vertices",
+            "Effective sample size",
+            y_label="Number of vertices",
         )
         plot_panels([histogram_panel], plots / EFFECTIVE_SAMPLE_SIZE_HISTOGRAM_PLOT_FILE_NAME)
         histogram_panel = HistogramPanel(
             diagnostics.autocorrelation_time,
-            "integrated autocorrelation time [samples]",
-            y_label="number of vertices",
+            "Integrated autocorrelation time [samples]",
+            y_label="Number of vertices",
         )
         plot_panels([histogram_panel], plots / AUTOCORRELATION_TIME_HISTOGRAM_PLOT_FILE_NAME)
         if diagnostics.component_indices.size == 0:
             return
-        labels = [f"vertex {index}" for index in diagnostics.component_indices]
+        labels = [rf"$\alpha_{{{index}}}$" for index in diagnostics.component_indices]
         traces = diagnostics.component_traces
         sample_indices = np.arange(traces.shape[0], dtype=np.float64)
-        burn_in_line = {"end of burn-in": float(config.diagnostics.burn_in)}
+        burn_in_line = {"End of burn-in": float(config.diagnostics.burn_in)}
         trace_panels = [
             LinePanel(
                 [Line(sample_indices, trace)],
-                x_label="sample" if index == len(labels) - 1 else "",
+                x_label="Sample" if index == len(labels) - 1 else "",
                 y_label=f"{label} [rad]",
                 vertical_lines=burn_in_line,
             )
@@ -356,9 +356,9 @@ class McmcRun(Run[McmcRunConfig]):
                 Line(lags, function, label)
                 for function, label in zip(autocorrelation.T, labels, strict=True)
             ],
-            title="axial autocorrelation after the burn-in",
-            x_label="lag",
-            y_label="autocorrelation",
+            title="Axial autocorrelation after the burn-in",
+            x_label="Lag",
+            y_label="Autocorrelation",
             horizontal_lines={"": 0.0},
         )
         plot_panels([line_panel], plots / AUTOCORRELATION_PLOT_FILE_NAME)

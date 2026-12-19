@@ -34,6 +34,7 @@ from bayes_cep.prior_calibration.moment_fit import (
     MomentFitSettings,
     fit_prior_parameters,
 )
+from bayes_cep.visualization import plot_labels
 from bayes_cep.visualization.heatmap_plots import HeatmapPanel, Marker
 from bayes_cep.visualization.line_plots import Line, LinePanel
 from bayes_cep.visualization.panel_plots import plot_panels
@@ -98,14 +99,14 @@ def build_loss_surface_panel(
         loss,
         taus,
         kappas,
-        title=f"{title}\nmin {loss[best_row, best_column]:.3g} at kappa {best_kappa:g}, "
-        f"tau {best_tau:g}",
-        x_label="tau",
-        y_label="kappa",
-        color_label="loss",
+        title=f"{title}\nmin {loss[best_row, best_column]:.3g} at "
+        f"{plot_labels.format_prior(best_kappa, best_tau)}",
+        x_label=plot_labels.TAU,
+        y_label=plot_labels.KAPPA,
+        color_label=plot_labels.LOSS,
         log_axes=True,
         log_color=True,
-        markers=[Marker(best_tau, best_kappa, "minimum"), *markers],
+        markers=[Marker(best_tau, best_kappa, "Minimum"), *markers],
         lines=[Line(best_tau * best_kappa / kappa_line, kappa_line, None, "r--")],
     )
 
@@ -135,7 +136,7 @@ class MomentFitRun(Run[MomentFitRunConfig]):
         directory.plots_path.mkdir(exist_ok=True)
         result = MomentFitResult.load(directory.results_path / MOMENT_FIT_RESULT_FILE_NAME)
         plot_panels(
-            [build_loss_surface_panel(result.loss, result.kappas, result.taus, "loss")],
+            [build_loss_surface_panel(result.loss, result.kappas, result.taus, "Loss")],
             directory.plots_path / LOSS_SURFACE_PLOT_FILE_NAME,
         )
         edges = result.distance_bin_edges
@@ -145,21 +146,21 @@ class MomentFitRun(Run[MomentFitRunConfig]):
             Line(
                 bins,
                 result.observed_correlation,
-                f"field, R {result.observed_concentration:.2f}",
+                f"Field, R {result.observed_concentration:.2f}",
                 "ko-",
             ),
             Line(
                 bins,
                 result.correlation[row, column],
-                f"samples, R {result.concentration[row, column]:.2f}",
+                f"Samples, R {result.concentration[row, column]:.2f}",
                 "r^-",
             ),
         ]
         line_panel = LinePanel(
             lines,
-            title=f"best pair: kappa {result.kappas[row]:g}, tau {result.taus[column]:g}",
-            x_label="distance, lower bin edge",
-            y_label="mean correlation",
+            title=f"Best pair: {plot_labels.format_prior(result.kappas[row], result.taus[column])}",
+            x_label="Distance, lower bin edge",
+            y_label="Mean correlation",
             shaded_x_span=(self.config.moment_fit.num_fitted_bins - 0.5, bins[-1] + 0.5),
             x_tick_labels=[f"{edge:g}" for edge in edges[:-1]],
         )

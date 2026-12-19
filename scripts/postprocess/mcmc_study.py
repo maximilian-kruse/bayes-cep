@@ -77,9 +77,9 @@ from runs.shared.study_summary import read_done_runs
 # (column, axis label, logarithmic axis)
 METRICS = (
     ("acceptance_rate", "acceptance rate", False),
-    ("effective_sample_size_min", "minimum effective sample size", True),
-    ("effective_sample_size_per_second_min", "minimum effective sample size per second", True),
-    ("autocorrelation_time_max", "maximum autocorrelation time [samples]", True),
+    ("effective_sample_size_min", "Minimum effective sample size", True),
+    ("effective_sample_size_per_second_min", "Minimum effective sample size per second", True),
+    ("autocorrelation_time_max", "Maximum autocorrelation time [samples]", True),
 )
 ESS_FILE = ChainDiagnostics.FILE_NAMES["effective_sample_size"]
 MEAN_FILE = PosteriorSummary.FILE_NAMES["axial_mean"]
@@ -117,7 +117,7 @@ def main() -> None:
                 )
             )
         panels.append(
-            LinePanel(lines, x_label="step width", y_label=label, log_x=True, log_y=logarithmic)
+            LinePanel(lines, x_label="Step width", y_label=label, log_x=True, log_y=logarithmic)
         )
     plot_panels(
         panels, summary_dir / "mcmc_step_width_comparison.pdf", max_num_columns=len(METRICS)

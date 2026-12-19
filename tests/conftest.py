@@ -103,3 +103,13 @@ def mcmc_study_script() -> ModuleType:
 @pytest.fixture(scope="session")
 def prior_selection_script() -> ModuleType:
     return load_script("prior_selection_study")
+
+
+@pytest.fixture(scope="session")
+def map_study_script() -> ModuleType:
+    return load_script("map_study")
+
+
+@pytest.fixture(scope="session")
+def map_best_priors_script() -> ModuleType:
+    return load_script("map_best_priors_study")

@@ -107,7 +107,7 @@ class PreprocessingRun(Run[PreprocessingRunConfig]):
         data = PreprocessedData.load(directory.results_path)
         mesh = load_pyvista_mesh(self.project.resolve_path(self.config.mesh_path))
         plot_fields(
-            [build_axial_angle_panel(mesh, data.ground_truth, "ground truth")],
+            [build_axial_angle_panel(mesh, data.ground_truth, "Ground truth")],
             directory.plots_path / GROUND_TRUTH_PLOT_FILE_NAME,
         )
 

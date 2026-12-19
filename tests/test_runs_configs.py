@@ -15,6 +15,7 @@ import pyvista as pv
 from pystuds.config import RunConfig
 
 from bayes_cep.mcmc.builder import MalaSettings, PcnSettings
+from runs.run_types.map import MapErrors, MapResults
 from runs.shared.inference import InferenceProblemConfig
 from runs.shared.posterior_summary import PosteriorSummary
 from runs.shared.preprocessed_data import PreprocessedData
@@ -94,7 +95,7 @@ def test_a_record_saves_and_loads_every_field(tmp_path: Path) -> None:
     np.testing.assert_array_equal(loaded.axial_std, summary.axial_std)
 
 
-@pytest.mark.parametrize("record", [PosteriorSummary, PreprocessedData])
+@pytest.mark.parametrize("record", [PosteriorSummary, PreprocessedData, MapResults, MapErrors])
 def test_a_record_names_each_of_its_files_once(record: type[ArrayRecord]) -> None:
     file_names = list(record.FILE_NAMES.values())
 

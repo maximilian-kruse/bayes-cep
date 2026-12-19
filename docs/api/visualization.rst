@@ -6,6 +6,7 @@ Visualization API
    :template: autosummary/module.rst
 
    bayes_cep.visualization.plot_style
+   bayes_cep.visualization.plot_labels
    bayes_cep.visualization.panel_plots
    bayes_cep.visualization.line_plots
    bayes_cep.visualization.scatter_plots

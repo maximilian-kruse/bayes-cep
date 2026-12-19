@@ -55,6 +55,7 @@ from runs.shared.study_summary import (
     pivot_over_prior_grid,
     plot_prior_grid,
     read_done_runs,
+    read_heldout_scores,
     read_preprocessing_config,
 )
 
@@ -95,8 +96,8 @@ class Selection:
     print_label: str
 
 
-EVIDENCE = Selection("evidence", "log evidence", "mean relative log evidence")
-CROSS_VALIDATION = Selection("cross_validation", "cross-validation score", "mean relative CV score")
+EVIDENCE = Selection("evidence", "Log evidence", "Mean relative log evidence")
+CROSS_VALIDATION = Selection("cross_validation", "Cross-validation score", "Mean relative CV score")
 
 
 def main() -> None:
@@ -217,8 +218,8 @@ def _write_known_truth(runs: pd.DataFrame, output_dir: Path) -> None:
         columns={"mean_error": "mean_error_mean_deg", "count_skill": "num_data_sets"}
     ).drop(columns=["std_error", "count_error"])
     for column, label, name in (
-        ("mean_skill", "mean skill score", "mean_skill"),
-        ("mean_error_mean_deg", "mean axial error [deg]", "mean_error"),
+        ("mean_skill", "Mean skill score", "mean_skill"),
+        ("mean_error_mean_deg", "Mean axial error [deg]", "mean_error"),
     ):
         taus, kappas, values = pivot_over_prior_grid(table, column, pd.Series.mean)
         plot_prior_grid(
@@ -275,18 +276,8 @@ def _score_by_evidence(map_runs: pd.DataFrame, study: StudyDirectory) -> pd.Data
 
 def _score_by_cross_validation(map_runs: pd.DataFrame, study: StudyDirectory) -> pd.DataFrame:
     """The MAP runs with the column `score`: the held-out score averaged over the folds."""
-    folds = read_done_runs(
-        study,
-        frozenset({DATA_DIR_COLUMN, KAPPA_COLUMN, TAU_COLUMN, "heldout_negative_log_predictive"}),
-    )
+    per_pair = read_heldout_scores(study)
     keys = [DATA_DIR_COLUMN, KAPPA_COLUMN, TAU_COLUMN]
-    per_pair = folds.groupby(keys).agg(
-        mean_negative_log_predictive=("heldout_negative_log_predictive", "mean"),
-        mean_heldout_rmse=("heldout_rmse", "mean"),
-        num_folds=("run_id", "count"),
-    )
-    # A pair with a missing fold is not comparable with the others
-    per_pair = per_pair[per_pair["num_folds"] == per_pair["num_folds"].max()].reset_index()
     scored = map_runs.merge(per_pair, on=keys, how="inner")
     if scored.empty:
         raise SystemExit("No cross-validated pair belongs to a finished run of the MAP study.")
@@ -322,7 +313,7 @@ def _write_selection(scored: pd.DataFrame, output_dir: Path, selection: Selectio
         values,
         taus,
         kappas,
-        f"mean {selection.score_label} relative to the best pair",
+        f"Mean {selection.score_label} relative to the best pair",
         output_dir / f"heatmap_mean_{selection.name}.pdf",
         f"{scored[DATA_SET].nunique()} data sets",
     )

@@ -6,6 +6,8 @@ labels that the caller passes. The categories are drawn side by side at the posi
 $0, 1, \dots$ of the horizontal axis. The panels are laid out by `panel_plots.plot_panels`.
 
 Classes:
+    SymlogLocatorWithoutCrowdedTicks: The ticks of a symmetric logarithmic axis, without crowding
+        at zero.
     ViolinPanel: One panel: a kernel density estimate per category, optionally two per category.
     StripPanel: One panel: the values of every category as points on a vertical line.
 
@@ -21,6 +23,7 @@ import matplotlib as mpl
 import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
+from matplotlib.ticker import SymmetricalLogLocator
 from numpy.typing import NDArray
 from scipy.stats import gaussian_kde
 
@@ -34,6 +37,10 @@ MAX_HALF_WIDTH = 0.45
 VIOLIN_FILL_ALPHA = 0.6
 STRIP_POINT_ALPHA = 0.6
 STRIP_MEAN_HALF_WIDTH = 0.25
+# The decades labeled on one side of zero of a symmetric logarithmic axis at most; beyond, every
+# second, third, ... decade is labeled
+MAX_SYMLOG_DECADES_PER_SIDE = 8
+LINE_LEGEND_LABELS = frozenset({"Quartiles", "Median", "Mean"})
 
 
 # ==================================================================================================
@@ -136,6 +143,81 @@ def _check_axis_scale(
         )
 
 
+class SymlogLocatorWithoutCrowdedTicks(SymmetricalLogLocator):
+    """The tick locator of a symmetric logarithmic axis without the ticks inside its linear region.
+
+    matplotlib's locator places a tick at every power of ten, also those between zero and the
+    threshold of the linear region, which is narrow on the axis: they crowd the zero and their
+    labels overlap. This locator removes them and keeps zero. It chooses the other ticks as
+    matplotlib does, from the current limits of the axis, so it adapts to the range of the data and
+    to zooming; beyond `MAX_SYMLOG_DECADES_PER_SIDE` decades on one side it labels only every
+    second, third, ... decade, so that a range of many decades does not crowd either.
+
+    A range that lies inside the linear region has only the tick zero left: there, a linear axis is
+    the better choice.
+    """
+
+    def __init__(self, transform: mpl.transforms.Transform, symlog_linear_threshold: float) -> None:
+        """Create the locator.
+
+        Args:
+            transform (Transform): The transform of the symmetric logarithmic scale of the axis.
+            symlog_linear_threshold (float): Absolute value up to which the axis is linear.
+        """
+        super().__init__(transform=transform)
+        self._symlog_linear_threshold = symlog_linear_threshold
+
+    def tick_values(self, vmin: float, vmax: float) -> NDArray[np.float64]:
+        """The ticks between `vmin` and `vmax`, without the nonzero ones in the linear region."""
+        ticks = np.asarray(super().tick_values(vmin, vmax), dtype=np.float64)
+        # The relative margin absorbs the rounding of a threshold that is itself a power of ten
+        ticks = ticks[
+            (ticks == 0.0) | (np.abs(ticks) >= self._symlog_linear_threshold * (1 - 1e-9))
+        ]
+        nonzero = ticks[ticks != 0.0]
+        if nonzero.size == 0:
+            return ticks
+        # Keep every `step`-th of the decades that are there, counted from the smallest one
+        exponents = np.round(np.log10(np.abs(nonzero))).astype(int)
+        num_decades = max(
+            np.unique(exponents[nonzero > 0]).size, np.unique(exponents[nonzero < 0]).size
+        )
+        step = -(-num_decades // MAX_SYMLOG_DECADES_PER_SIDE)
+        kept = (exponents - exponents.min()) % step == 0
+        return np.sort(np.append(nonzero[kept], 0.0))
+
+
+def _apply_y_scale(
+    axis: Axes,
+    y_scale: AxisScale,
+    symlog_linear_threshold: float,
+) -> None:
+    """Set the vertical scale of `axis`; a symmetric logarithmic axis gets
+    `SymlogLocatorWithoutCrowdedTicks`."""
+    if y_scale != "symlog":
+        axis.set_yscale(y_scale)
+        return
+    axis.set_yscale("symlog", linthresh=symlog_linear_threshold)
+    axis.yaxis.set_major_locator(
+        SymlogLocatorWithoutCrowdedTicks(axis.yaxis.get_transform(), symlog_linear_threshold)
+    )
+
+
+def _place_legend_beside_axes(axis: Axes) -> None:
+    """Draw the legend to the right of `axis`, where it covers no violin or point; the constrained
+    layout of the figure makes room for it."""
+    handles, labels = axis.get_legend_handles_labels()
+    # The shaded series first, then the lines inside them (in the order they were drawn)
+    order = sorted(range(len(labels)), key=lambda index: labels[index] in LINE_LEGEND_LABELS)
+    axis.legend(
+        [handles[index] for index in order],
+        [labels[index] for index in order],
+        loc="upper left",
+        bbox_to_anchor=(1.01, 1.0),
+        borderaxespad=0.0,
+    )
+
+
 def _set_categorical_axis(axis: Axes, labels: Sequence[str], rotation: float) -> None:
     """Label the positions $0, 1, \\dots$ of the horizontal axis with `labels`, and keep the
     vertical grid lines off."""
@@ -151,7 +233,8 @@ class ViolinPanel:
 
     With `second_values` the violin is split: the density of `values` is drawn on its left, that of
     `second_values` on its right, e.g. the errors at observed and at unobserved vertices of one
-    prior. Inside each violin the median is a solid and the quartiles are dashed lines. All violins
+    prior. Inside each violin the median is a solid and the quartiles are dashed lines (named in the
+    legend). All violins
     have the same largest width, so that their shapes, not their areas, are compared.
 
     The density is estimated on the displayed axis: for `y_scale="log"` or `"symlog"` the values
@@ -213,10 +296,7 @@ class ViolinPanel:
 
     def draw(self, figure: Figure, axis: Axes) -> None:
         """Draw the panel on `axis`."""
-        if self.y_scale == "symlog":
-            axis.set_yscale("symlog", linthresh=self.symlog_linear_threshold)
-        else:
-            axis.set_yscale(self.y_scale)
+        _apply_y_scale(axis, self.y_scale, self.symlog_linear_threshold)
         to_axis = axis.yaxis.get_transform()
         colors = mpl.rcParams["axes.prop_cycle"].by_key()["color"]
         for position, left_values in enumerate(self.values):
@@ -239,7 +319,7 @@ class ViolinPanel:
         axis.set_ylabel(self.y_label)
         axis.set_title(self.title)
         if axis.get_legend_handles_labels()[0]:
-            axis.legend()
+            _place_legend_beside_axes(axis)
 
     def _draw_half(
         self,
@@ -252,7 +332,7 @@ class ViolinPanel:
         label: str | None,
     ) -> None:
         """Draw the violin of `values` (or its left or right half) at `position`, with the median
-        and the quartiles inside."""
+        and the quartiles inside; the lines of the first violin carry the legend entries."""
         finite_values = values[np.isfinite(values)]
         displayed = to_axis.transform_non_affine(finite_values)
         grid, density = estimate_bounded_density(
@@ -275,7 +355,11 @@ class ViolinPanel:
             alpha=VIOLIN_FILL_ALPHA,
             label=label,
         )
-        for quantile, line_style in ((25.0, "--"), (50.0, "-"), (75.0, "--")):
+        for quantile, line_style, line_label in (
+            (25.0, "--", "Quartiles"),
+            (50.0, "-", "Median"),
+            (75.0, "--", None),
+        ):
             level = float(np.percentile(finite_values, quantile))
             reach = np.interp(
                 float(to_axis.transform_non_affine(np.array([level]))[0]), grid, half_width
@@ -289,6 +373,7 @@ class ViolinPanel:
                 color=mpl.rcParams["text.color"],
                 linestyle=line_style,
                 linewidth=1.0,
+                label=line_label if position == 0 and side != "right" else None,
             )
 
     @staticmethod
@@ -341,10 +426,7 @@ class StripPanel:
 
     def draw(self, figure: Figure, axis: Axes) -> None:
         """Draw the panel on `axis`."""
-        if self.y_scale == "symlog":
-            axis.set_yscale("symlog", linthresh=self.symlog_linear_threshold)
-        else:
-            axis.set_yscale(self.y_scale)
+        _apply_y_scale(axis, self.y_scale, self.symlog_linear_threshold)
         color = mpl.rcParams["axes.prop_cycle"].by_key()["color"][0]
         for position, values in enumerate(self.values):
             finite_values = values[np.isfinite(values)]
@@ -362,8 +444,11 @@ class StripPanel:
                     position + STRIP_MEAN_HALF_WIDTH,
                     color=mpl.rcParams["text.color"],
                     linewidth=1.5,
+                    label="Mean" if position == 0 else None,
                 )
         _set_categorical_axis(axis, self.labels, self.x_tick_rotation)
         axis.set_xlabel(self.x_label)
         axis.set_ylabel(self.y_label)
         axis.set_title(self.title)
+        if axis.get_legend_handles_labels()[0]:
+            _place_legend_beside_axes(axis)

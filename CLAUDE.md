@@ -94,6 +94,8 @@ fiber-orientation angle per mesh vertex.
   each draws itself on an axes) and writes the figure (`path=None` returns it for a notebook).
   `plot_style.PlotStyle` holds the colors and sizes (a seaborn-like look in pure matplotlib; seaborn
   is not a dependency of the package): panels have no colors or font sizes of their own.
+  `plot_labels` defines the labels once, in the notation of the documentation: a quantity with a
+  symbol ($\kappa$, $\tau$, $\sigma^2$, $\alpha_\text{MAP}$, ...) is labeled by it, not by a name.
   `mesh_plots` (`FieldPanel`, `plot_fields`) renders fields on the mesh with `pyvista`.
 - Settings in `src/` carry no defaults for scientific parameters; the reference values are in
   `runs/shared/reference.py`.
@@ -132,8 +134,10 @@ the id). A **study** is a fixed list of runs from a base config plus sweeps (`Ax
   - `run_types/preprocessing.py` is the only place where data is generated (synthetic observations
     of a ground truth file, prior mean file or zero).
   - `map.py` only optimizes (`CMLBFGSStrategy`; the initial guess is the prior mean, a prior draw
-    or a file); with a `split` it holds out one fold of the observations and scores the
-    prediction (cross-validation, `prior_calibration/cross_validation.py`). `laplace.py` builds
+    or a file); its histories start at the initial guess; it saves the errors per vertex
+    (`MapErrors`) for the plots of the studies; with a `split` it holds out one fold of the
+    observations and scores the prediction (cross-validation,
+    `prior_calibration/cross_validation.py`). `laplace.py` builds
     the Laplace approximation at a stored MAP estimate. They read the preprocessed data and
     nothing else of the data side; the ground truth in it is used for error metrics only.
   - There is one MCMC run, `mcmc.py`. Its `approximation` is `None` (prior as reference),
@@ -156,6 +160,8 @@ the id). A **study** is a fixed list of runs from a base config plus sweeps (`Ax
   `scripts/postprocess/` post-process it: `map_study.py` (heatmaps over kappa/tau, run
   comparisons), `mcmc_study.py` (step-width comparison, and the pooled posterior of the chains
   that differ by their seed),
+  `map_best_priors_study.py` (the best prior of each noise model by error and by held-out score:
+  violins, seed spread, error CDFs and MAP fields; needs the error arrays of the MAP runs),
   `prior_selection_study.py` (prior selection by skill, Laplace evidence or held-out
   score; the studies must sweep `problem.data_dir`, `problem.prior.kappa` and `problem.prior.tau`),
   `moment_fit_study.py` (pools the moment fits of the patients: best pairs,
@@ -163,10 +169,16 @@ the id). A **study** is a fixed list of runs from a base config plus sweeps (`Ax
   done runs of a study, the data directory of a run, the kappa/tau heatmap); the selection script
   writes all its files into the summary directory of the MAP study. Run them with
   `pixi run python scripts/postprocess/<name>.py`.
-- Notebooks (`notebooks/`) are for demonstration and save no data or provenance: `map`, `laplace`,
+- Notebooks (`notebooks/`) are for demonstration. What they save (the MAP estimate, the Laplace
+  eigenpairs, the synthetic ground truth) gets a record of its settings, input hashes and code
+  state next to it (`bayes_cep.provenance`: `write_provenance`, `find_differences_to_provenance`),
+  which is compared on loading; they save no other data: `map`, `laplace`,
   `mcmc`, `prior_calibration`, `prior_exploration`, `forward_map`, `data_preprocessing`,
   `uac_transfer` (`synthetic_ground_truth` writes the synthetic ground truth that the runs read).
-  The `laplace` and `mcmc` notebooks read the MAP estimate of a finished run. They import only
+  The `map` notebook can save its MAP estimate (`SAVE_MAP`) and load it again (`LOAD_SAVED_MAP`);
+  the `laplace` notebook loads that estimate, and can save the eigenpairs of its Laplace
+  approximation (`SAVE_LAPLACE`) and reuse them (`LOAD_SAVED_LAPLACE`); the `mcmc` notebook reads
+  the MAP estimate of a finished run. They import only
   from `bayes_cep`, never from `runs` (their parameters are spelled out). Do not execute them
   unasked. Build panels first and pass them to `plot_panels`; no long nested plot calls.
 

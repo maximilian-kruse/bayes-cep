@@ -15,6 +15,7 @@ Classes:
     MapRunConfig: Which posterior to maximize, with which optimizer, and optionally which fold of
         the observations to hold out.
     MapResults: The arrays a MAP run writes.
+    MapErrors: The errors of the estimate at the vertices, which the plots of the studies read.
     HeldOutResiduals: The residuals a run with a held-out fold writes.
     MapRun: The MAP estimation run.
 
@@ -59,6 +60,8 @@ from bayes_cep.statistics.axial_error_metrics import (
     compute_skill_score,
 )
 from bayes_cep.statistics.axial_statistics import compute_axial_data_diff
+from bayes_cep.visualization import plot_labels
+from bayes_cep.visualization.distribution_plots import ViolinPanel
 from bayes_cep.visualization.histogram_plots import HistogramPanel
 from bayes_cep.visualization.line_plots import Line, LinePanel
 from bayes_cep.visualization.mesh_plots import FieldPanel, build_axial_angle_panel, plot_fields
@@ -71,6 +74,8 @@ TRUTH_VS_ESTIMATE_PLOT_FILE_NAME = "truth_vs_estimate.pdf"
 DIFFERENCE_PLOT_FILE_NAME = "difference_to_truth.pdf"
 ERROR_CDF_PLOT_FILE_NAME = "error_cdf.pdf"
 OPTIMIZATION_HISTORY_PLOT_FILE_NAME = "optimization_history.pdf"
+LOSS_VS_TRUTH_PLOT_FILE_NAME = "loss_vs_truth.pdf"
+ERROR_DISTRIBUTION_PLOT_FILE_NAME = "error_distributions.pdf"
 RESIDUAL_HISTOGRAM_PLOT_FILE_NAME = "heldout_residuals.pdf"
 OPTIMIZER_LOG_FILE_NAME = "optimizer.log"
 
@@ -104,8 +109,10 @@ class MapResults(ArrayRecord):
 
     Attributes:
         estimate (np.ndarray): MAP estimate of the fiber angle [rad] per vertex.
-        loss_history (np.ndarray): Loss at every accepted optimizer iterate.
-        gradient_norm_history (np.ndarray): Gradient norm at every accepted iterate.
+        loss_history (np.ndarray): Loss at the initial guess and at every accepted optimizer
+            iterate, shape `(num_iterations + 1,)`.
+        gradient_norm_history (np.ndarray): Gradient norm (in the Cameron-Martin norm) at the
+            initial guess and at every accepted iterate, same shape.
     """
 
     FILE_NAMES: ClassVar[Mapping[str, str]] = {
@@ -117,6 +124,40 @@ class MapResults(ArrayRecord):
     estimate: np.ndarray
     loss_history: np.ndarray
     gradient_norm_history: np.ndarray
+
+
+@dataclass(frozen=True)
+class MapErrors(ArrayRecord):
+    """The errors of the MAP estimate and of the prior mean against the ground truth, per vertex,
+    as the plots of the studies need them (a violin or a distribution function of the errors of
+    the best runs, with the prior mean as the baseline).
+
+    They are stored in single precision: the metrics in the run table are computed in double
+    precision, and these arrays only feed plots.
+
+    Attributes:
+        axial_error (np.ndarray): Signed axial difference `estimate - ground truth` [rad] at the
+            used vertices (`EikonalParameterToSolutionMap.used_vertex_mask`), shape
+            `(num_used_vertices,)`.
+        activation_time_error (np.ndarray): Activation time of the estimate minus that of the
+            ground truth at every vertex, shape `(num_vertices,)`.
+        prior_mean_axial_error (np.ndarray): The same as `axial_error` for the prior mean.
+        prior_mean_activation_time_error (np.ndarray): The same as `activation_time_error` for the
+            prior mean. The prior mean belongs to the data, so it is the same in all runs on the
+            same data.
+    """
+
+    FILE_NAMES: ClassVar[Mapping[str, str]] = {
+        "axial_error": "axial_error.npy",
+        "activation_time_error": "activation_time_error.npy",
+        "prior_mean_axial_error": "prior_mean_axial_error.npy",
+        "prior_mean_activation_time_error": "prior_mean_activation_time_error.npy",
+    }
+
+    axial_error: np.ndarray
+    activation_time_error: np.ndarray
+    prior_mean_axial_error: np.ndarray
+    prior_mean_activation_time_error: np.ndarray
 
 
 @dataclass(frozen=True)
@@ -171,8 +212,22 @@ class MapRun(Run[MapRunConfig]):
         **MapResults.describe_files(
             {
                 "estimate": "MAP estimate of the fiber angle [rad] per vertex.",
-                "loss_history": "Loss at every accepted optimizer iterate.",
-                "gradient_norm_history": "Gradient norm at every accepted optimizer iterate.",
+                "loss_history": "Loss at the initial guess and at every accepted optimizer "
+                "iterate.",
+                "gradient_norm_history": "Gradient norm at the initial guess and at every "
+                "accepted optimizer iterate.",
+            }
+        ),
+        **MapErrors.describe_files(
+            {
+                "axial_error": "Signed axial difference to the ground truth [rad] at the used "
+                "vertices (single precision).",
+                "activation_time_error": "Activation time of the estimate minus that of the "
+                "ground truth at every vertex (single precision).",
+                "prior_mean_axial_error": "Signed axial difference of the prior mean to the "
+                "ground truth [rad] at the used vertices (single precision).",
+                "prior_mean_activation_time_error": "Activation time of the prior mean minus that "
+                "of the ground truth at every vertex (single precision).",
             }
         ),
         **HeldOutResiduals.describe_files(
@@ -208,8 +263,8 @@ class MapRun(Run[MapRunConfig]):
 
         plot_fields(
             [
-                build_axial_angle_panel(mesh, data.ground_truth, "ground truth"),
-                build_axial_angle_panel(mesh, results.estimate, "MAP estimate"),
+                build_axial_angle_panel(mesh, data.ground_truth, "Ground truth"),
+                build_axial_angle_panel(mesh, results.estimate, plot_labels.MAP_ESTIMATE),
             ],
             plots / TRUTH_VS_ESTIMATE_PLOT_FILE_NAME,
         )
@@ -222,7 +277,7 @@ class MapRun(Run[MapRunConfig]):
             mesh,
             error_degrees,
             f"|MAP - ground truth|, mean {metrics['error_mean_deg']:.3g} deg, "
-            f"median {metrics['error_median_deg']:.3g} deg",
+            f"Median {metrics['error_median_deg']:.3g} deg",
             "absolute axial error [deg]",
             clim=(0.0, 90.0),
         )
@@ -231,8 +286,8 @@ class MapRun(Run[MapRunConfig]):
         lines = [Line(sorted_error, fraction)]
         line_panel = LinePanel(
             lines,
-            x_label="absolute axial error [deg]",
-            y_label="fraction of simplices below",
+            x_label=plot_labels.ABSOLUTE_AXIAL_ERROR,
+            y_label="Fraction of simplices below",
             vertical_lines={
                 f"{threshold:g} deg": float(threshold) for threshold in ERROR_THRESHOLDS_DEGREES
             },
@@ -240,13 +295,13 @@ class MapRun(Run[MapRunConfig]):
         plot_panels([line_panel], plots / ERROR_CDF_PLOT_FILE_NAME)
         iterations = np.arange(results.loss_history.size, dtype=np.float64)
         histories = (
-            (results.loss_history, "loss"),
-            (results.gradient_norm_history, "Cameron-Martin gradient norm"),
+            (results.loss_history, plot_labels.LOSS_AT_ITERATE),
+            (results.gradient_norm_history, plot_labels.GRADIENT_NORM_AT_ITERATE),
         )
         history_panels = [
             LinePanel(
                 [Line(iterations, history, None, "o-")],
-                x_label="iteration",
+                x_label=plot_labels.ITERATION,
                 y_label=label,
                 log_y=True,
             )
@@ -258,14 +313,89 @@ class MapRun(Run[MapRunConfig]):
             max_num_columns=2,
             panel_size=(5.0, 4.0),
         )
+        self._plot_loss_against_truth(metrics, plots / LOSS_VS_TRUTH_PLOT_FILE_NAME)
+        self._plot_error_distributions(
+            MapErrors.load(directory.results_path),
+            data,
+            plots / ERROR_DISTRIBUTION_PLOT_FILE_NAME,
+        )
         if self.config.split is not None:
             residuals = HeldOutResiduals.load(directory.results_path)
             histogram_panel = HistogramPanel(
                 residuals.heldout_residuals,
-                "predicted minus observed activation time",
+                "predicted minus observed arrival time",
                 "held-out observations",
             )
             plot_panels([histogram_panel], plots / RESIDUAL_HISTOGRAM_PLOT_FILE_NAME)
+
+    @staticmethod
+    def _plot_loss_against_truth(metrics: Metrics, path: Path) -> None:
+        """The loss of the estimate and of the ground truth under the same posterior, as a whole and
+        split into its likelihood and prior part.
+
+        A ground truth with the lower loss means that the optimizer stopped above it (a local
+        minimum or the iteration cap); with the higher loss, that the posterior prefers the
+        estimate.
+        """
+        positions = np.arange(3.0)
+        estimate_losses = np.array(
+            [metrics["loss_final"], metrics["loss_final_likelihood"], metrics["loss_final_prior"]],
+            dtype=np.float64,
+        )
+        truth_losses = np.array(
+            [metrics["loss_truth"], metrics["loss_truth_likelihood"], metrics["loss_truth_prior"]],
+            dtype=np.float64,
+        )
+        panel = LinePanel(
+            [
+                Line(positions, estimate_losses, plot_labels.MAP_ESTIMATE, "o"),
+                Line(positions, truth_losses, "Ground truth", "s"),
+            ],
+            y_label=plot_labels.LOSS,
+            log_y=True,
+            x_tick_labels=("Total", "Likelihood part", "Prior part"),
+        )
+        plot_panels([panel], path)
+
+    @staticmethod
+    def _plot_error_distributions(errors: MapErrors, data: PreprocessedData, path: Path) -> None:
+        """The distribution over the vertices of the axial error, and of the arrival-time error
+        at the observed and at the unobserved vertices (the latter on a scale that is linear
+        within one standard deviation of the noise), of the prior mean and of the MAP estimate."""
+        # The axial difference is at most pi/2 up to rounding
+        axial_errors_degrees = [
+            np.clip(np.degrees(np.abs(axial_error.astype(np.float64))), 0.0, 90.0)
+            for axial_error in (errors.prior_mean_axial_error, errors.axial_error)
+        ]
+        activation_time_errors = [
+            activation_time_error.astype(np.float64)
+            for activation_time_error in (
+                errors.prior_mean_activation_time_error,
+                errors.activation_time_error,
+            )
+        ]
+        is_observed = np.zeros(activation_time_errors[0].shape, dtype=bool)
+        is_observed[data.observed_vertex_indices] = True
+        labels = [plot_labels.PRIOR_MEAN, plot_labels.MAP_ESTIMATE]
+        axial_panel = ViolinPanel(
+            axial_errors_degrees,
+            labels,
+            y_label=plot_labels.ABSOLUTE_AXIAL_ERROR,
+            title="Axial error at the used vertices",
+            lower_bound=0.0,
+            upper_bound=90.0,
+        )
+        activation_time_panel = ViolinPanel(
+            [error[is_observed] for error in activation_time_errors],
+            labels,
+            second_values=[error[~is_observed] for error in activation_time_errors],
+            series_labels=("Observed", "Unobserved"),
+            y_label=plot_labels.ACTIVATION_TIME_ERROR,
+            title="Arrival-time error",
+            y_scale="symlog",
+            symlog_linear_threshold=float(np.sqrt(data.noise_variance)),
+        )
+        plot_panels([axial_panel, activation_time_panel], path, max_num_columns=2)
 
     @override
     def _execute(self, directory: RunDirectory, logger: logging.Logger) -> Metrics:
@@ -287,6 +417,9 @@ class MapRun(Run[MapRunConfig]):
             logger.info(f"      {describe_array('initial guess [rad]', initial_guess)}")
             with steps.step("Building the optimizer"):
                 model, optimizer = config.optimizer.build(assembled.log_posterior, optimizer_logger)
+            # The optimizer records the loss after each accepted step, not at its start
+            initial_loss = model.evaluate_cost(initial_guess)
+            initial_gradient_norm = model.evaluate_norm(model.evaluate_gradient(initial_guess))
             start_time = time.perf_counter()
             with steps.step("Running MAP estimation"):
                 result = optimizer.run(initial_guess=initial_guess, model=model)
@@ -294,16 +427,19 @@ class MapRun(Run[MapRunConfig]):
         outcome = "converged" if result.success else "did not converge"
         logger.info(f"      {outcome} after {result.num_iterations} iterations")
         logger.info(f"      status: {result.status_message}")
-        loss_history = np.asarray(result.loss_history)
-        gradient_norm_history = np.asarray(result.gradient_norm_history)
-        if loss_history.size:
-            logger.info(f"      loss: {loss_history[0]:.6e} -> {loss_history[-1]:.6e}")
-        else:
+        loss_history = np.concatenate([[initial_loss], np.asarray(result.loss_history)])
+        gradient_norm_history = np.concatenate(
+            [[initial_gradient_norm], np.asarray(result.gradient_norm_history)]
+        )
+        logger.info(f"      loss: {loss_history[0]:.6e} -> {loss_history[-1]:.6e}")
+        if result.num_iterations == 0:
             logger.info("      no iteration was performed, the estimate is unchanged")
 
         forward_map = self._build_forward_map()
         with steps.step("Evaluating the error metrics"):
-            error_metrics = self._compute_error_metrics(assembled, result.result, forward_map)
+            error_metrics, errors = self._compute_error_metrics(
+                assembled, result.result, forward_map
+            )
         heldout_metrics: dict[str, float] = {}
         if training_positions is not None and heldout_positions is not None:
             with steps.step("Predicting the held-out observations"):
@@ -317,21 +453,24 @@ class MapRun(Run[MapRunConfig]):
                 )
         logger.info(
             f"      axial error of the MAP: mean {error_metrics['error_mean_deg']:.3f} deg, "
-            f"median {error_metrics['error_median_deg']:.3f} deg"
+            f"Median {error_metrics['error_median_deg']:.3f} deg"
         )
         MapResults(
             estimate=result.result,
             loss_history=loss_history,
             gradient_norm_history=gradient_norm_history,
         ).save(directory.results_path)
+        errors.save(directory.results_path)
         return {
             "success": bool(result.success),
             "num_iterations": int(result.num_iterations),
             "status_message": str(result.status_message),
-            "loss_initial": self._first_or_nan(loss_history),
-            "loss_final": self._last_or_nan(loss_history),
-            "gradient_norm_initial": self._first_or_nan(gradient_norm_history),
-            "gradient_norm_final": self._last_or_nan(gradient_norm_history),
+            "loss_initial": float(loss_history[0]),
+            "loss_final": float(loss_history[-1]),
+            # One minus the ratio of the final to the initial loss: the skill score of the loss
+            "loss_reduction": compute_skill_score(float(loss_history[-1]), float(loss_history[0])),
+            "gradient_norm_initial": float(gradient_norm_history[0]),
+            "gradient_norm_final": float(gradient_norm_history[-1]),
             "seconds_optimization": optimization_seconds,
             **error_metrics,
             **heldout_metrics,
@@ -390,23 +529,15 @@ class MapRun(Run[MapRunConfig]):
             ),
         }
 
-    @staticmethod
-    def _first_or_nan(history: np.ndarray) -> float:
-        """The first entry of a history, `nan` if no iteration was performed."""
-        return float(history[0]) if history.size else float("nan")
-
-    @staticmethod
-    def _last_or_nan(history: np.ndarray) -> float:
-        """The last entry of a history, `nan` if no iteration was performed."""
-        return float(history[-1]) if history.size else float("nan")
-
     def _compute_error_metrics(
         self,
         assembled: AssembledPosterior,
         estimate: NDArray[np.float64],
         forward_map: EikonalParameterToSolutionMap,
-    ) -> dict[str, float]:
+    ) -> tuple[dict[str, float], MapErrors]:
         """Compare the estimate with the ground truth: axial error, losses and activation times.
+
+        Returns the scalar metrics and the errors per vertex (`MapErrors`).
 
         The angular error is measured at the used vertices only, the ones that enter the forward
         model (`EikonalParameterToSolutionMap.used_vertex_mask`); the others are constrained by
@@ -419,9 +550,10 @@ class MapRun(Run[MapRunConfig]):
         metrics = compute_axial_error_metrics(difference)
         metrics["num_used_vertices"] = int(used.sum())
 
-        prior_mean_error = np.degrees(
-            np.abs(compute_axial_data_diff(data.prior_mean[used], data.ground_truth[used]))
-        ).mean()
+        prior_mean_difference = compute_axial_data_diff(
+            data.prior_mean[used], data.ground_truth[used]
+        )
+        prior_mean_error = np.degrees(np.abs(prior_mean_difference)).mean()
         metrics["prior_mean_error_mean_deg"] = float(prior_mean_error)
         metrics["skill_score"] = compute_skill_score(metrics["error_mean_deg"], prior_mean_error)
 
@@ -448,9 +580,11 @@ class MapRun(Run[MapRunConfig]):
             + log_posterior.evaluate_prior_cost(truth_on_estimate_branch)
         )
 
-        activation_time_error = forward_map.evaluate_forward(
-            estimate
-        ) - forward_map.evaluate_forward(data.ground_truth)
+        true_activation_times = forward_map.evaluate_forward(data.ground_truth)
+        activation_time_error = forward_map.evaluate_forward(estimate) - true_activation_times
+        prior_mean_activation_time_error = (
+            forward_map.evaluate_forward(data.prior_mean) - true_activation_times
+        )
         is_observed = np.zeros(data.ground_truth.shape, dtype=bool)
         is_observed[data.observed_vertex_indices] = True
         metrics["activation_time_rmse_all"] = float(np.sqrt(np.mean(activation_time_error**2)))
@@ -460,4 +594,10 @@ class MapRun(Run[MapRunConfig]):
         metrics["activation_time_rmse_unobserved"] = float(
             np.sqrt(np.mean(activation_time_error[~is_observed] ** 2))
         )
-        return metrics
+        errors = MapErrors(
+            axial_error=difference.astype(np.float32),
+            activation_time_error=activation_time_error.astype(np.float32),
+            prior_mean_axial_error=prior_mean_difference.astype(np.float32),
+            prior_mean_activation_time_error=prior_mean_activation_time_error.astype(np.float32),
+        )
+        return metrics, errors

@@ -4,8 +4,8 @@ These are the places where the code assumes something that is easy to get wrong.
 
 ## Axial angles
 
-A fiber has no direction: an angle $\theta$ and $\theta + \pi$ are the same fiber. All statistics
-of angles are therefore *axial*: they work on the doubled angle $z = e^{2i\theta}$, which is the same
+A fiber has no direction: an angle $\alpha$ and $\alpha + \pi$ are the same fiber. All statistics
+of angles are therefore *axial*: they work on the doubled angle $z = e^{2i\alpha}$, which is the same
 for both.
 
 - The mean is half the angle of the mean of $z$, in $(-\pi/2, \pi/2]$, and the standard deviation is
@@ -13,8 +13,8 @@ for both.
   ({mod}`bayes_cep.statistics.axial_statistics`).
 - Differences are wrapped onto $(-\pi/2, \pi/2]$, so an axial error never exceeds $90^\circ$.
 - The autocorrelation and effective sample size of a chain are computed on
-  $s = \sin(2(\theta - \mu))$ with $\mu$ the axial mean. $s$ is invariant under $\theta \to \theta +
-  \pi$ and close to $2(\theta - \mu)$ for a concentrated posterior
+  $s = \sin(2(\alpha - \mu))$ with $\mu$ the axial mean. $s$ is invariant under $\alpha \to \alpha +
+  \pi$ and close to $2(\alpha - \mu)$ for a concentrated posterior
   ({mod}`bayes_cep.mcmc.diagnostics`).
 - Smoothing averages $z$, not the angle ({mod}`bayes_cep.preprocessing.axial_smoothing`).
 

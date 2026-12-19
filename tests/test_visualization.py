@@ -6,9 +6,11 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from matplotlib.figure import Figure
 
 from bayes_cep.visualization.distribution_plots import (
     StripPanel,
+    SymlogLocatorWithoutCrowdedTicks,
     ViolinPanel,
     estimate_bounded_density,
 )
@@ -135,3 +137,51 @@ def test_a_violin_does_not_leave_its_bounds(rng: np.random.Generator) -> None:
 def test_distribution_panels_reject_inconsistent_input(build_panel: Callable[[], object]) -> None:
     with pytest.raises(ValueError):
         build_panel()
+
+
+def test_the_symlog_locator_drops_the_ticks_in_the_linear_region_but_keeps_zero() -> None:
+    figure = Figure()
+    axis = figure.subplots()
+    axis.set_yscale("symlog", linthresh=0.03)
+    locator = SymlogLocatorWithoutCrowdedTicks(axis.yaxis.get_transform(), 0.03)
+
+    ticks = locator.tick_values(-50.0, 50.0)
+
+    # 0.01 and -0.01 lie in the linear region, which reaches to 0.03
+    assert 0.0 in ticks
+    assert 0.01 not in ticks
+    assert -0.01 not in ticks
+    assert {0.1, 1.0, 10.0} <= set(ticks)
+    assert {-0.1, -1.0, -10.0} <= set(ticks)
+
+
+def test_the_symlog_locator_follows_the_limits_of_the_axis() -> None:
+    figure = Figure()
+    axis = figure.subplots()
+    axis.set_yscale("symlog", linthresh=0.03)
+    locator = SymlogLocatorWithoutCrowdedTicks(axis.yaxis.get_transform(), 0.03)
+
+    narrow = locator.tick_values(-2.0, 2.0)
+
+    assert np.max(np.abs(narrow)) <= 10.0
+    assert 100.0 not in narrow
+
+
+@pytest.mark.parametrize("largest_value", [1e8, 1e12])
+def test_the_symlog_locator_labels_every_few_decades_when_there_are_many(
+    largest_value: float,
+) -> None:
+    figure = Figure()
+    axis = figure.subplots()
+    axis.set_yscale("symlog", linthresh=1e-3)
+    locator = SymlogLocatorWithoutCrowdedTicks(axis.yaxis.get_transform(), 1e-3)
+
+    ticks = locator.tick_values(-largest_value, largest_value)
+
+    for side in (ticks[ticks > 0], -ticks[ticks < 0][::-1]):
+        exponents = np.round(np.log10(side)).astype(int)
+        # More than eight decades on a side are thinned out, evenly spaced, and never emptied
+        assert 2 <= exponents.size <= 8
+        assert len(set(np.diff(exponents))) == 1
+    assert 0.0 in ticks
+    np.testing.assert_array_equal(ticks, np.sort(ticks))

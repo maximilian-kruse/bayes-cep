@@ -37,6 +37,7 @@ from pystuds.run import Metrics, Run, StepReporter
 from bayes_cep.laplace.builder import LaplaceApproximation, LaplaceBuilder, LaplaceSettings
 from bayes_cep.mesh.io import load_pyvista_mesh
 from bayes_cep.statistics.axial_statistics import compute_axial_mean_and_std
+from bayes_cep.visualization import plot_labels
 from bayes_cep.visualization.histogram_plots import HistogramPanel
 from bayes_cep.visualization.line_plots import Line, LinePanel
 from bayes_cep.visualization.mesh_plots import FieldPanel, plot_fields
@@ -222,17 +223,17 @@ class LaplaceRun(Run[LaplaceRunConfig]):
             data.ground_truth,
             summary,
             plots,
-            mean_title="laplace mean (samples)",
+            mean_title="Laplace mean (samples)",
             mean_file_name=MEAN_PLOT_FILE_NAME,
-            std_title="axial standard deviation of the samples",
+            std_title="Axial standard deviation of the samples",
             std_file_name=AXIAL_STANDARD_DEVIATION_PLOT_FILE_NAME,
         )
         pointwise_std_degrees = np.degrees(results.pointwise_std)
         field_panel = FieldPanel(
             mesh,
             pointwise_std_degrees,
-            "standard deviation of the angle (samples)",
-            "standard deviation [deg]",
+            "Standard deviation of the angle (samples)",
+            "Standard deviation [deg]",
         )
         plot_fields([field_panel], plots / POINTWISE_STANDARD_DEVIATION_PLOT_FILE_NAME)
         lines = [
@@ -245,17 +246,17 @@ class LaplaceRun(Run[LaplaceRunConfig]):
         ]
         line_panel = LinePanel(
             lines,
-            title="eigenvalues of the misfit Hessian relative to the prior precision",
-            x_label="index",
-            y_label="eigenvalue",
+            title="Eigenvalues of the misfit Hessian relative to the prior precision",
+            x_label=plot_labels.INDEX,
+            y_label=plot_labels.EIGENVALUE,
             log_y=True,
             horizontal_lines={"": 1.0},
         )
         plot_panels([line_panel], plots / SPECTRUM_PLOT_FILE_NAME)
         histogram_panel = HistogramPanel(
             pointwise_std_degrees,
-            "pointwise standard deviation [deg]",
-            "number of vertices",
+            "Pointwise standard deviation [deg]",
+            "Number of vertices",
             "pointwise standard deviation of the angle (samples)",
         )
         plot_panels([histogram_panel], plots / STD_HISTOGRAM_PLOT_FILE_NAME)

@@ -1,0 +1,84 @@
+{
+  "code": {
+    "commit": "11ff90e99d3e929f24ea011fc5b6911224f77666",
+    "diff_sha256": "35cca26eb689baf7ce90d3b34a54c7e8bc9af7337b47c4949d829b54b51a5627",
+    "dirty": true
+  },
+  "created_utc": "2026-12-19T13:05:10+00:00",
+  "description": "map_notebook",
+  "environment": {
+    "platform": "Linux-7.3.9-300.fc45.x86_64-x86_64-with-glibc2.44",
+    "python": "3.14.6"
+  },
+  "input_sha256": {
+    "basis_coarse.npy": "2b16c5c2058caf11dd907c449a8ed4aaa397611aa6c4d3366b4efde3d73bcb87",
+    "ground_truth": "79d683b1f7acf7c8de4a47ef31a1225c504756ce3d89705d26d6bda795e3120d",
+    "mesh_coarse.vtu": "b2b0b1f664a34624630405aac8d9fdf7f8ba5daca6e070ebd08132f48b8a34a5",
+    "mesh_fine.vtu": "e8ce34f1eaf49ed783d0f290d3928d2da35219f536e1b16a50ac7ef35467991a"
+  },
+  "note": "Written by hand after the result was saved: the settings are those of the notebook at the time of writing, assumed to be those that produced the result. The code state and the creation time are those of the writing, not of the computation.",
+  "output_sha256": {
+    "map_estimate.npy": "bebb338d8a3199c0bf40801e3620f4ee8343e67e5cdcb20be3c189a080f444e6",
+    "map_gradient_norm_history.npy": "dbd915a891592131e2324db6169f805c3b24f0ec4f50f0c2843aed60758f00c1",
+    "map_loss_history.npy": "1d10399c261cc72d97729c7ee86bcada70998679c40724028108dafbaf0246d9"
+  },
+  "settings": {
+    "dimension_scaling_factor": 0.001,
+    "eikonal": {
+      "longitudinal_velocity": 1.5,
+      "max_num_iterations": 1000,
+      "max_value": 1000.0,
+      "softminmax_cutoff": 0.01,
+      "softminmax_order": 20,
+      "solver_tolerance": 1e-06,
+      "transversal_velocity": 1.0,
+      "use_soft_update": true
+    },
+    "ground_truth": "../data/preprocessed/patient_01/synthetic_angles_coarse.npy",
+    "initial_site_index_fine": 37126,
+    "interpolation": {
+      "__type__": "NearestNeighborInterpolationStrategy"
+    },
+    "observations": {
+      "__type__": "ObservationSamplingSettings",
+      "noise_variance": 0.001,
+      "num_observations": 1000,
+      "seed": 0
+    },
+    "optimizer": {
+      "__type__": "CMLBFGSStrategy",
+      "cautious_update_settings": {
+        "__type__": "CautiousUpdateSettings",
+        "alpha": 1.0,
+        "epsilon": 1e-06
+      },
+      "lbfgs_settings": {
+        "__type__": "CMLBFGSSettings",
+        "gradient_norm_tolerance": 100.0,
+        "maximum_num_iterations": 1000,
+        "memory_size": 10
+      },
+      "line_search_settings": {
+        "__type__": "ArmijoBacktrackingLineSearchSettings",
+        "backtracking_factor": 2.0,
+        "initial_step_size": 1.0,
+        "max_backtracking_steps": 50,
+        "sufficient_decrease_constant": 0.0001
+      },
+      "seed_scaling_settings": {
+        "__type__": "BarzilaiBorweinSeedScalingSettings",
+        "fallback_value": 1e-06,
+        "gamma_max": 100.0,
+        "gamma_min": 1e-10
+      }
+    },
+    "patient": "patient_01",
+    "prior": {
+      "__type__": "PriorParameters",
+      "kappa": 0.1,
+      "seed": 0,
+      "tau": 5.0
+    },
+    "prior_mean": "zero"
+  }
+}

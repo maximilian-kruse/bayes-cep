@@ -32,7 +32,7 @@ prior mean       moment fit (prior parameters from a fiber field, independent of
 | Run | Reads | Writes |
 | --- | --- | --- |
 | `PreprocessingRun` | mesh, basis vectors, a ground truth field, optionally a prior mean | the ground truth, the prior mean, the observed vertices and activation times, the noise variance (`PreprocessedData`) |
-| `MapRun` | the preprocessed data | the MAP estimate and the loss and gradient-norm histories; with a `split`, one fold of the observations is held out and the prediction is scored (`heldout_*` metrics) |
+| `MapRun` | the preprocessed data | the MAP estimate, the loss and gradient-norm histories (from the initial guess on), the errors against the ground truth per vertex (`axial_error.npy`, `activation_time_error.npy`); with a `split`, one fold of the observations is held out and the prediction is scored (`heldout_*` metrics) |
 | `LaplaceRun` | a MAP estimate | the dominant eigenpairs of the Gauss-Newton Hessian, the pointwise standard deviation, the axial posterior mean and standard deviation |
 | `McmcRun` | the preprocessed data, a start (prior mean, MAP estimate, a draw from the approximation) and optionally a Laplace approximation | the chain (a Zarr store), the axial posterior mean and standard deviation, the effective sample size and autocorrelation time |
 | `MomentFitRun` | a mesh and an observed fiber field | the loss of a grid of $(\kappa, \tau)$ against the field ({doc}`../method/prior_calibration`) |
@@ -126,7 +126,8 @@ After `collect`, the scripts in `scripts/postprocess/` summarize the run table. 
 
 | Script | Study | Result |
 | --- | --- | --- |
-| `map_study.py` | MAP runs over $\kappa$, $\tau$ (and initial-guess seeds) | heatmaps of every metric over the prior parameters, and comparisons of the error distribution and the optimization history |
+| `map_study.py` | MAP runs over $\kappa$, $\tau$ (and initial-guess seeds), optionally a cross-validation study over the whole grid | heatmaps of every metric over the prior parameters (the loss as its reduction from the initial guess; with `--cv-study-dir`, also of the held-out score and RMSE), lines of the median error with its 90th to 99th percentile band over $\tau$, and comparisons of the error distribution and the optimization history |
+| `map_best_priors_study.py` | the same MAP study, optionally with a cross-validation study | for the best prior of each data set (noise model) by the error and by the held-out score (the cross-validation study must cover the whole grid): violins of the axial and the activation-time error of the center and the corners of the prior grid (and of priors given by `--prior`), the spread over the initial guesses, and across the data sets the violins, the error distribution function and the MAP fields of the best priors |
 | `prior_selection_study.py` | MAP runs over a grid of $(\kappa, \tau)$ for one ground truth, optionally with a Laplace study and a cross-validation study | the best pair by the skill of the MAP estimate (needs the truth), by the Laplace evidence and by the held-out score, and how well the last two agree with the first |
 | `mcmc_study.py` | MCMC runs over step widths and seeds | a step-width comparison; and, for chains that differ by seed only, the pooled posterior with R-hat and, with `--samples`, a credible interval |
 | `moment_fit_study.py` | moment fits of several patients | the best pairs, an out-of-sample table and the pooled estimate |

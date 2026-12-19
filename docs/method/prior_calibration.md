@@ -9,11 +9,11 @@ depends on them. Three ways to choose them are implemented in
 When a fiber field of a patient is available, $(\kappa, \tau)$ can be fitted to it without any
 activation data ({mod}`bayes_cep.prior_calibration.moment_fit`). The angle is only known modulo
 $\pi$ and the branch of the prior samples is not fixed, so the likelihood of the field cannot be
-formed. Instead, statistics that do not change under $\theta \to \theta + \pi$ are compared:
+formed. Instead, statistics that do not change under $\alpha \to \alpha + \pi$ are compared:
 
-- the correlation of the doubled angle $e^{2i\theta}$ between pairs of triangles whose centroid
+- the correlation of the doubled angle $e^{2i\alpha}$ between pairs of triangles whose centroid
   distance falls in a bin, and
-- the concentration $R = |\operatorname{mean} e^{2i\theta}|$.
+- the concentration $R = |\operatorname{mean} e^{2i\alpha}|$.
 
 For every pair on a grid, samples of the prior on the same mesh give simulated statistics, and the
 loss is the squared distance to the observed ones. A `MomentFitRun` does this for one patient; a
@@ -29,7 +29,7 @@ Without a fiber field, the data rank the pairs by their evidence. The Laplace ap
 MAP estimate gives, up to a constant that does not depend on the prior parameters,
 
 $$
-\log p(y \mid \kappa, \tau) \approx -J(m_{\text{MAP}}) + \tfrac{1}{2}\left(\log\det\Gamma - \log\det\Gamma_0\right),
+\log p(y \mid \kappa, \tau) \approx -J(\alpha_{\text{MAP}}) + \tfrac{1}{2}\left(\log\det\Gamma - \log\det\Gamma_0\right),
 $$
 
 with $J$ the final loss of the MAP run and the second term the log-determinant ratio of the Laplace

@@ -92,7 +92,7 @@ trame = ">=4.0.0"
 trame-vtk = ">=2.11.16"
 trame-vuetify = ">=3.2.6"
 trame-pyvista = ">=0.1.7"
-anywidget = ">=0.11.0,<0.12"
+anywidget = ">=0.11.0"
 
 [tool.pixi.feature.test.dependencies]
 pytest = ">=9.1.1"

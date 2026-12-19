@@ -1,7 +1,8 @@
 """Panels in a grid: the common frame of the matplotlib plots of this package.
 
 A plot is built from panel objects, one per axes: `LinePanel`, `ScatterPanel`, `HistogramPanel`,
-`HeatmapPanel` and `TablePanel`, which live in the module of their plot type. Any panels can share
+`HeatmapPanel`, `TablePanel`, `ViolinPanel` and `StripPanel`, which live in the module of their
+plot type. Any panels can share
 a figure. This module lays them out and writes the figure.
 
 The colors and sizes come from a `PlotStyle` (`plot_style`); the panels hold none of their own.

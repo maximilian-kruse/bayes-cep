@@ -89,7 +89,8 @@ fiber-orientation angle per mesh vertex.
   with the diagnostics of a chain on `sin(2(theta - mean))` in `mcmc/diagnostics.py`.
 - `visualization/`: plotting on arrays and paths, never configs, used only by the report step and
   the notebooks; no `pyplot`. Modules are named after the plot type. `panel_plots.plot_panels`
-  lays out any panels (`LinePanel`, `ScatterPanel`, `HistogramPanel`, `HeatmapPanel`, `TablePanel`;
+  lays out any panels (`LinePanel`, `ScatterPanel`, `HistogramPanel`, `HeatmapPanel`, `TablePanel`,
+  `ViolinPanel`, `StripPanel` from `distribution_plots`;
   each draws itself on an axes) and writes the figure (`path=None` returns it for a notebook).
   `plot_style.PlotStyle` holds the colors and sizes (a seaborn-like look in pure matplotlib; seaborn
   is not a dependency of the package): panels have no colors or font sizes of their own.

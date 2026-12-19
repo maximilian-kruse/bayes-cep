@@ -16,6 +16,7 @@ Modules:
     line_plots: Panels of lines.
     scatter_plots: Scatter panels.
     histogram_plots: Histogram panels.
+    distribution_plots: Panels of the distribution of values per category (violins, strips).
     heatmap_plots: Heatmap panels over a grid of two variables, also as a table of results.
     mesh_plots: Fields on the mesh (`FieldPanel`, `plot_fields`), shown in an interactive window or
         written to an image file.

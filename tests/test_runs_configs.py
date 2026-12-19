@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import pyvista as pv
 from pystuds.config import RunConfig
 
 from bayes_cep.mcmc.builder import MalaSettings, PcnSettings
@@ -19,6 +20,8 @@ from runs.shared.posterior_summary import PosteriorSummary
 from runs.shared.preprocessed_data import PreprocessedData
 from runs.shared.records import ArrayRecord
 from runs.shared.reference import (
+    EIKONAL_INITIAL_SITE_INDEX_ON_FINE_MESH,
+    find_initial_site_on_coarse_mesh,
     reference_cross_validation_map_config,
     reference_inference_problem,
     reference_laplace_config,
@@ -107,3 +110,18 @@ def test_describing_the_files_of_a_record_needs_a_text_for_every_field() -> None
     )
     with pytest.raises(ValueError, match="descriptions"):
         PosteriorSummary.describe_files({"axial_mean": "only one"})
+
+
+def test_the_initial_site_is_looked_up_in_the_units_of_the_coarse_mesh(tmp_path: Path) -> None:
+    # The fine mesh is in micrometers, the coarse one in millimeters (a factor of 1000). The site
+    # is the vertex EIKONAL_INITIAL_SITE_INDEX_ON_FINE_MESH of the fine mesh, at 5 mm in x.
+    num_fine_vertices = EIKONAL_INITIAL_SITE_INDEX_ON_FINE_MESH + 1
+    fine_points = np.zeros((num_fine_vertices, 3))
+    fine_points[EIKONAL_INITIAL_SITE_INDEX_ON_FINE_MESH] = (5000.0, 0.0, 0.0)
+    coarse_points = np.array([[0.0, 0.0, 0.0], [5.1, 0.0, 0.0], [10.0, 0.0, 0.0]])
+    fine_path = tmp_path / "fine.vtp"
+    coarse_path = tmp_path / "coarse.vtp"
+    pv.PolyData(fine_points).save(fine_path)
+    pv.PolyData(coarse_points).save(coarse_path)
+
+    assert find_initial_site_on_coarse_mesh(fine_path, coarse_path) == 1

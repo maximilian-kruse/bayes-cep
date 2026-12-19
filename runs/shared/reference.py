@@ -69,8 +69,12 @@ NUM_OBSERVATIONS = 1000
 NOISE_VARIANCE = 1e-3
 OBSERVATION_SEED = 0
 
-# Eikonal forward model of the patient mesh: the pacing site is this vertex of the fine mesh
-EIKONAL_INITIAL_SITE_INDEX_ON_FINE_MESH = 12650
+# Eikonal forward model of the patient mesh: the pacing site is this vertex of the fine mesh (that
+# of patient 1, the only patient the inference runs use so far)
+EIKONAL_INITIAL_SITE_INDEX_ON_FINE_MESH = 37126
+# The fine meshes are in micrometers and the coarse meshes in millimeters (the downsampling
+# rescales them), so a position of the fine mesh is multiplied by this to be one of the coarse mesh
+FINE_TO_COARSE_MESH_DIMENSION_SCALING_FACTOR = 1e-3
 
 # Prior calibration. The moment fit scores a grid of the prior parameters; the distance bins are in
 # mesh units (mm), and the loss uses the first `MOMENT_FIT_NUM_FITTED_BINS` of them.
@@ -139,6 +143,9 @@ def reference_prior_parameters() -> PriorParameters:
 def find_initial_site_on_coarse_mesh(fine_mesh_path: Path, coarse_mesh_path: Path) -> int:
     """The vertex of the coarse mesh closest to the pacing site, a vertex of the fine mesh.
 
+    The fine mesh is in micrometers and the coarse mesh in millimeters: the position of the site is
+    scaled by `FINE_TO_COARSE_MESH_DIMENSION_SCALING_FACTOR` before the search.
+
     Args:
         fine_mesh_path (Path): Fine mesh (`.vtu`), on which the pacing site is the vertex
             `EIKONAL_INITIAL_SITE_INDEX_ON_FINE_MESH`.
@@ -149,7 +156,10 @@ def find_initial_site_on_coarse_mesh(fine_mesh_path: Path, coarse_mesh_path: Pat
     """
     fine_mesh = pv.read(PROJECT.resolve_path(fine_mesh_path))
     coarse_mesh = pv.read(PROJECT.resolve_path(coarse_mesh_path))
-    site_position = fine_mesh.points[EIKONAL_INITIAL_SITE_INDEX_ON_FINE_MESH]
+    site_position = (
+        fine_mesh.points[EIKONAL_INITIAL_SITE_INDEX_ON_FINE_MESH]
+        * FINE_TO_COARSE_MESH_DIMENSION_SCALING_FACTOR
+    )
     return int(cKDTree(coarse_mesh.points).query(site_position)[1])
 
 

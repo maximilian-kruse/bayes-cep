@@ -43,7 +43,9 @@ about seven digits.
 
 The pacing vertex is defined on the *fine* mesh (a physiological choice) and mapped to the nearest
 vertex of the *coarse* mesh the inference runs on
-(`runs.shared.reference.find_initial_site_on_coarse_mesh`). The preprocessing run and the inference
+(`runs.shared.reference.find_initial_site_on_coarse_mesh`). The fine meshes are in micrometers and
+the coarse meshes in millimeters, so the position of the site is scaled by $10^{-3}$ before the
+search. The preprocessing run and the inference
 runs must use the same site, which the shared reference settings guarantee.
 
 ## Noise

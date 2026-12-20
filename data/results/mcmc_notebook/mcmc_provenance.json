@@ -1,0 +1,79 @@
+{
+  "code": {
+    "commit": "e17a7446f35751f119ba51408bace1411a96f0e4",
+    "diff_sha256": "271f7ae5065d6cacb772034513ea201ce91f9030b183ccbe0200a74138f46442",
+    "dirty": true
+  },
+  "created_utc": "2026-12-20T13:33:30+00:00",
+  "description": "mcmc_notebook",
+  "environment": {
+    "platform": "Linux-7.3.9-300.fc45.x86_64-x86_64-with-glibc2.44",
+    "python": "3.14.6"
+  },
+  "input_sha256": {
+    "basis_coarse.npy": "2b16c5c2058caf11dd907c449a8ed4aaa397611aa6c4d3366b4efde3d73bcb87",
+    "ground_truth": "79d683b1f7acf7c8de4a47ef31a1225c504756ce3d89705d26d6bda795e3120d",
+    "hessian_eigenvalues.npy": "77e975273cba91d3a6bf6e4cc82605a0f6842314f9d739c2dd7d0522a8f5bfc2",
+    "hessian_eigenvectors.npy": "daa1f47f239ff86ea2be271d44b4600973983eedfd79491e8a3e29eb0db81d76",
+    "map_estimate.npy": "bebb338d8a3199c0bf40801e3620f4ee8343e67e5cdcb20be3c189a080f444e6",
+    "mesh_coarse.vtu": "b2b0b1f664a34624630405aac8d9fdf7f8ba5daca6e070ebd08132f48b8a34a5",
+    "mesh_fine.vtu": "e8ce34f1eaf49ed783d0f290d3928d2da35219f536e1b16a50ac7ef35467991a"
+  },
+  "note": "",
+  "output_sha256": {
+    "acceptance_rate_history.npy": "c7b309c4eceaf5cc31ec85468abba3f1a9187f8989d098bef121922b6853bc56",
+    "mean_history.npy": "806edef681e4a80732eb0050743ea53286212702e1c9088ab787d2e051631a32",
+    "samples.zarr/data/c/0/0": "e5af28750bb7be8849d00e21b0115570ad47c989864c7c64f60acb3af354d990",
+    "samples.zarr/data/c/1/0": "0d8ccb9be97d802a1772bbf33f9192ea659e64a2fd8deb0976fd2dd77321a7b5",
+    "samples.zarr/data/c/2/0": "a5a9fd511bad7b590c033af42b9db37ec9a41f38d912280ef0d841ad82f3dac6",
+    "samples.zarr/data/c/3/0": "7dedca350e26192ca5f8e38ec96dae079f5dba405f891178cf3f93358a1367b9",
+    "samples.zarr/data/c/4/0": "d3dd068eac87d080e17d11bffaae12d1d57f6de03bcbf99a0b6c151c816fcd36",
+    "samples.zarr/data/c/5/0": "37b98914f27bbcb67bc33eef3983410c34d17a71bb237bb8c02838a395236f7d",
+    "samples.zarr/data/c/6/0": "67f333357a83e38ff419a1954c3c78572aa9f54754dab587f24da0c088e820f7",
+    "samples.zarr/data/c/7/0": "8428f146e26840147c9c60d74e6ebe7bd6fbca1caa9cea70c60a5af08dc37303",
+    "samples.zarr/data/c/8/0": "a03ec1a286cdaf5f6d14554cd440d3bc89c4787a29b9d877e783d941054eef6e",
+    "samples.zarr/data/c/9/0": "3420a6a84a77fae41670419935c88a62983028db8514768cc4d7e1ad398d9275",
+    "samples.zarr/data/zarr.json": "b50711c4be89834cb3f07e2857d7f56ce29e4c77c617ad19e700557fa670ed77",
+    "samples.zarr/zarr.json": "36615682d5be9646729635067a75185212eb0c48d708ef06ad34c1f58dd587d2"
+  },
+  "settings": {
+    "algorithm": "HmcSettings",
+    "chunk_size": 100,
+    "dimension_scaling_factor": 0.001,
+    "eikonal": {
+      "longitudinal_velocity": 1.5,
+      "max_num_iterations": 1000,
+      "max_value": 1000.0,
+      "softminmax_cutoff": 0.01,
+      "softminmax_order": 20,
+      "solver_tolerance": 1e-06,
+      "transversal_velocity": 1.0,
+      "use_soft_update": true
+    },
+    "ground_truth": "../data/preprocessed/patient_01/synthetic_angles_coarse.npy",
+    "hmc_jitter": 0.2,
+    "hmc_num_steps": 10,
+    "initial_site_index_fine": 37126,
+    "interpolation": {
+      "__type__": "NearestNeighborInterpolationStrategy"
+    },
+    "num_samples": 1000,
+    "observations": {
+      "__type__": "ObservationSamplingSettings",
+      "noise_variance": 0.001,
+      "num_observations": 1000,
+      "seed": 0
+    },
+    "patient": "patient_01",
+    "prior": {
+      "__type__": "PriorParameters",
+      "kappa": 0.1,
+      "seed": 0,
+      "tau": 5.0
+    },
+    "prior_mean": "zero",
+    "seed": 0,
+    "step_width": 0.085,
+    "use_laplace_approximation": true
+  }
+}

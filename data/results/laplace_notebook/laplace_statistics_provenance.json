@@ -1,10 +1,10 @@
 {
   "code": {
-    "commit": "11ff90e99d3e929f24ea011fc5b6911224f77666",
-    "diff_sha256": "a3a3491b2e303f197ba84427503b29e7ba9eb7b60502d2ec7aaf28fb8920bd07",
+    "commit": "e17a7446f35751f119ba51408bace1411a96f0e4",
+    "diff_sha256": "de07cd9c97567e7a727fa4634bba589d852d081bfdc945287566ec45c35fbd3e",
     "dirty": true
   },
-  "created_utc": "2026-12-19T13:14:51+00:00",
+  "created_utc": "2026-12-20T10:13:17+00:00",
   "description": "laplace_notebook, statistics of the samples of the approximation",
   "environment": {
     "platform": "Linux-7.3.9-300.fc45.x86_64-x86_64-with-glibc2.44",
@@ -19,7 +19,7 @@
     "mesh_coarse.vtu": "b2b0b1f664a34624630405aac8d9fdf7f8ba5daca6e070ebd08132f48b8a34a5",
     "mesh_fine.vtu": "e8ce34f1eaf49ed783d0f290d3928d2da35219f536e1b16a50ac7ef35467991a"
   },
-  "note": "The pointwise standard deviation that the notebook also saved at first was deleted; only the axial statistics remain.",
+  "note": "",
   "output_sha256": {
     "laplace_axial_mean.npy": "deb4ae8cca810b502776f44f5d3801c03289f2ad7a732361d50cc4c484c9a132",
     "laplace_axial_std.npy": "4d4895b827b280f4507258ff75117f7d2a0a8da854483038c57a788138efb481"

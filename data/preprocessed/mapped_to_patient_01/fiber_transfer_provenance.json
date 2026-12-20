@@ -1,0 +1,67 @@
+{
+  "code": {
+    "commit": "e17a7446f35751f119ba51408bace1411a96f0e4",
+    "diff_sha256": "7b7d339c40114be8bca3ebfb152cda83069d509938f0f5471f797d8d81e4bd09",
+    "dirty": true
+  },
+  "created_utc": "2026-12-20T10:04:40+00:00",
+  "description": "notebooks/uac_transfer.ipynb: fibers of the other patients transferred to the target patient by universal atrial coordinates, and the axial mean of their angle fields.",
+  "environment": {
+    "platform": "Linux-7.3.9-300.fc45.x86_64-x86_64-with-glibc2.44",
+    "python": "3.14.6"
+  },
+  "input_sha256": {
+    "basis_coarse.npy of the target": "2b16c5c2058caf11dd907c449a8ed4aaa397611aa6c4d3366b4efde3d73bcb87",
+    "mesh_coarse.vtu of patient 01": "b2b0b1f664a34624630405aac8d9fdf7f8ba5daca6e070ebd08132f48b8a34a5",
+    "mesh_coarse.vtu of patient 02": "564276c36a209a8b6bb57ea4168cebf62644a5a1784fe92ea11c0100d9ce7bf5",
+    "mesh_coarse.vtu of patient 03": "699fb842147b803a213d775098a8b6b663081f0dd6f9231719941c256d3b01ba",
+    "mesh_coarse.vtu of patient 04": "4feaeb61c6ca84c23458d5857dd0384c2486fb3986a2b2a012dcf533c9746fe0",
+    "mesh_coarse.vtu of patient 05": "4a0985987354fae091d5b4d8efe3748cf5c1652a340ec8db8cfe7a7bcc2aed5b",
+    "mesh_coarse.vtu of patient 06": "ee65121bbed84f6f93971c7e4ecb944782a574ce3efba572232a49c8fe91e443",
+    "mesh_coarse.vtu of patient 07": "bb54e872ff5a830490923ece5d0ff7a097f8fa809c884e7879e0876bf745a13d",
+    "uac_submesh_data_coarse.npz of patient 01": "c4fdb06908add76f9a905758cb169b8599e02b3228137c6899ecc42dd1201a70",
+    "uac_submesh_data_coarse.npz of patient 02": "a1f70453127b97d52317d2dff85e021ec9a70460e8994ed2a3ee11154c5e58d1",
+    "uac_submesh_data_coarse.npz of patient 03": "ff2112fd14eb81b76ec18d04c29877ac4ee3b9b261db1e7581f89629301573b5",
+    "uac_submesh_data_coarse.npz of patient 04": "fdbcce5fea7d9d01b4fccf9b7a308687641d7dc5aa0d93b1661740a09f5667b7",
+    "uac_submesh_data_coarse.npz of patient 05": "536addbde819d5af628d13a82d7d83cdc6c375ad4d9ef5cc44655d39affc056f",
+    "uac_submesh_data_coarse.npz of patient 06": "07e87439dbd093099f8f77b9f2269ad658b95ed3d89b2dea16f44d000565243f",
+    "uac_submesh_data_coarse.npz of patient 07": "341dead5d3770613817793e6901e344c9fef0a50c5e9b531136db25d53523d78"
+  },
+  "note": "",
+  "output_sha256": {
+    "angles_from_patient_02.npy": "21bd43a8668b88317d7067b4e595b082d215c081bb01b572a55b61a3671517f1",
+    "angles_from_patient_03.npy": "f6305ecc5f839da4a01bddef367d6187b60736473b6f4d81f6023b6092f4178e",
+    "angles_from_patient_04.npy": "bf176671e769370ecdff3e061ae2b7f473d47a84de5870cc1c2bfa8aa6abc1b0",
+    "angles_from_patient_05.npy": "d77f98cf5c3f46dc66ee8a81e06baa28a860f5669a6a70203ef92aabe750645d",
+    "angles_from_patient_06.npy": "e70e0592bba7c336e700a9e2a8b0a1d72e324310a3e12334e6babf99f42a7b2f",
+    "angles_from_patient_07.npy": "373237cf91ead7b8b00041618e2982a1fc6629b8b9c9ace2841012923ee97607",
+    "fibers_from_patient_02.npy": "a5af544a44334f33237c7bbad5fe03dc635713337bbd6dad9ec56e47e9c33d76",
+    "fibers_from_patient_03.npy": "68933cdae72d58f6a99dfe6adb0adcb53fb2357ee1e59b51c076feba34e95fb4",
+    "fibers_from_patient_04.npy": "f1c81dd3b1aafc34d1919dda53f3247926539fbc867ee84c7df248136a239599",
+    "fibers_from_patient_05.npy": "a4ca22047b036c77a76af737f9767d87014606d53ddff567159bc5b2db0b4a38",
+    "fibers_from_patient_06.npy": "9d29a55814068bd48b7d143a9d66efd3feb94f5ce8583c2aa8a9e7202b36c060",
+    "fibers_from_patient_07.npy": "1096489d7844be27e1a6e5c4524d510d33adc545d52a2c666d48adac2f0d90af",
+    "mean_angles.npy": "f3cfecf98369388b272590702fdb4c79d1f65a0590b7a75c3f85ea6e98c2c4e2"
+  },
+  "settings": {
+    "anatomical_tags": {
+      "LAA": 13,
+      "LIPV": 21,
+      "LSPV": 23,
+      "MV": 11,
+      "RIPV": 25,
+      "RSPV": 27
+    },
+    "anatomy": "left_atrium_4_pvs",
+    "patients": [
+      "01",
+      "02",
+      "03",
+      "04",
+      "05",
+      "06",
+      "07"
+    ],
+    "target_patient": "01"
+  }
+}

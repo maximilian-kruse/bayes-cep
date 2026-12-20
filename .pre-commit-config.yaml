@@ -14,9 +14,9 @@ repos:
       - id: check-toml
       - id: check-yaml
       - id: end-of-file-fixer
-        exclude: ^(pixi\.lock|.*\.(msh|ipynb|vtu))$
+        exclude: ^(pixi\.lock|.*\.(msh|ipynb|vtu)|.*\.zarr/.*)$
       - id: trailing-whitespace
-        exclude: ^(pixi\.lock|.*\.(msh|ipynb|vtu))$
+        exclude: ^(pixi\.lock|.*\.(msh|ipynb|vtu)|.*\.zarr/.*)$
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.7

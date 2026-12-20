@@ -13,7 +13,7 @@ requires = ["hatchling"]
 
 [project]
 name = "bayes-cep"
-version = "0.1.0"
+version = "0.1.1"
 description = "Non-parametric Bayesian Inference of Myocardial Fiber Orientations from Electrical Activation Data"
 authors = [{ name = "Max Kruse", email = "maxkruse1604@gmail.com" }]
 maintainers = [{ name = "Max Kruse", email = "maxkruse1604@gmail.com" }]

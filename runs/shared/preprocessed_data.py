@@ -2,6 +2,9 @@
 
 Classes:
     PreprocessedData: The ground truth, the prior mean and the synthetic observations.
+
+Functions:
+    build_observed_mask: Which vertices have an observation.
 """
 
 from collections.abc import Mapping
@@ -11,6 +14,15 @@ from typing import ClassVar
 import numpy as np
 
 from runs.shared.records import ArrayRecord
+
+
+def build_observed_mask(
+    num_vertices: int, observed_vertex_indices: np.ndarray
+) -> np.ndarray[tuple[int], np.dtype[np.bool_]]:
+    """Boolean mask over the vertices that is true at the observed ones."""
+    mask = np.zeros(num_vertices, dtype=bool)
+    mask[observed_vertex_indices] = True
+    return mask
 
 
 @dataclass(frozen=True)
@@ -41,3 +53,8 @@ class PreprocessedData(ArrayRecord):
     observed_vertex_indices: np.ndarray
     observed_activation_times: np.ndarray
     noise_variance: float
+
+    @property
+    def observed_mask(self) -> np.ndarray[tuple[int], np.dtype[np.bool_]]:
+        """Boolean mask over the vertices that is true at the observed ones."""
+        return build_observed_mask(self.ground_truth.shape[0], self.observed_vertex_indices)

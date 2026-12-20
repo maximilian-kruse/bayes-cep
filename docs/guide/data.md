@@ -45,3 +45,8 @@ The preprocessing run is the only place where data is generated: it solves the e
 the ground truth, draws the observed vertices and adds the noise
 ({mod}`bayes_cep.preprocessing.synthetic_observations`). The notebooks `data_preprocessing`,
 `uac_transfer` and `synthetic_ground_truth` produce the files above the runs.
+Each saves a record next to its files (`preprocessing_provenance.json`, `uac_provenance.json`,
+`fiber_transfer_provenance.json`, the record of the ground truth): the settings, the hashes of the
+inputs and outputs and the code state. `data_preprocessing` and `uac_transfer` can load their
+saved results instead of recomputing them (`LOAD_SAVED_RESULT`) and then compare the record with the
+current settings.

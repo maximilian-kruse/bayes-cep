@@ -20,19 +20,27 @@ the Zarr store: the axial posterior mean and standard deviation, the effective s
 autocorrelation time of every vertex, and trace and autocorrelation of the vertices chosen in the
 configuration. The report only plots these results.
 
+The vertices with the smallest effective sample size are the ones that decide whether the chain
+has sampled long enough: their traces are saved and plotted next to those of the configured
+vertices. With a stored Laplace approximation the report also compares the posterior standard
+deviation of the chain with that of the approximation.
+
 Classes:
-    ChainDiagnosticsSettings: Burn-in, lags and the vertices to plot traces of.
+    ChainDiagnosticsSettings: Burn-in and the vertices to plot traces of.
     ComputedLaplaceApproximation: The Laplace approximation computed in the run.
     StoredLaplaceApproximation: The Laplace approximation of a finished Laplace run.
     LaplaceSampleInitialState: Start the chain at a draw from the approximation.
     McmcRunConfig: Which posterior to sample, and with which sampler.
     PosteriorSummary: The axial posterior mean and standard deviation per vertex.
     ChainDiagnostics: The arrays of the chain diagnostics.
+    WorstComponents: The vertices with the smallest effective sample size and their traces.
     McmcRun: The MCMC run.
 
 Functions:
     compute_posterior_summary: The axial posterior mean and standard deviation of a chain.
     compute_chain_diagnostics: The diagnostics of a chain.
+    compute_worst_components: The vertices of the smallest effective sample size, with traces.
+    compute_standard_deviation_ratio: The standard deviation of the chain over a reference one.
 """
 
 import dataclasses
@@ -44,6 +52,7 @@ from pathlib import Path
 from typing import ClassVar, override
 
 import numpy as np
+import pyvista as pv
 from ls_bayesian.common.logging import BaseLogger, LoggerSettings
 from ls_bayesian.mcmc.sampler import SamplerSettings
 from ls_bayesian.mcmc.storage import SampleArray, ZarrStorage, read_columns
@@ -66,28 +75,40 @@ from bayes_cep.optimization.initial_guess import (
     PriorMeanInitialGuess,
     PriorSampleInitialGuess,
 )
-from bayes_cep.statistics.axial_statistics import compute_axial_mean_and_std
-from bayes_cep.visualization.histogram_plots import HistogramPanel
+from bayes_cep.statistics.axial_error_metrics import compute_absolute_axial_error_degrees
+from bayes_cep.statistics.axial_statistics import (
+    compute_axial_data_diff,
+    compute_axial_mean_and_std,
+)
+from bayes_cep.visualization import plot_labels
+from bayes_cep.visualization.distribution_plots import ViolinPanel
 from bayes_cep.visualization.line_plots import Line, LinePanel
-from bayes_cep.visualization.mesh_plots import FieldPanel, plot_fields
 from bayes_cep.visualization.panel_plots import plot_panels
+from runs.shared.field_plots import plot_field_and_histogram
 from runs.shared.inference import InferenceProblemConfig, assemble_posterior
+from runs.shared.laplace_eigenpairs import LaplaceSpectrum
 from runs.shared.mcmc_approximation import (
     ComputedLaplaceApproximation,
     LaplaceSampleInitialState,
     StoredLaplaceApproximation,
 )
-from runs.shared.posterior_summary import PosteriorSummary, plot_axial_posterior_summary
+from runs.shared.posterior_summary import (
+    PosteriorSummary,
+    plot_axial_posterior_summary,
+    split_at_observed_vertices,
+)
 from runs.shared.preprocessed_data import PreprocessedData
 from runs.shared.records import ArrayRecord, describe_array
 
 EFFECTIVE_SAMPLE_SIZE_MAP_PLOT_FILE_NAME = "effective_sample_size_map.pdf"
 EFFECTIVE_SAMPLE_SIZE_HISTOGRAM_PLOT_FILE_NAME = "effective_sample_size_histogram.pdf"
-AUTOCORRELATION_TIME_MAP_PLOT_FILE_NAME = "autocorrelation_time_map.pdf"
-AUTOCORRELATION_TIME_HISTOGRAM_PLOT_FILE_NAME = "autocorrelation_time_histogram.pdf"
 POSTERIOR_MEAN_PLOT_FILE_NAME = "posterior_mean.pdf"
 POSTERIOR_STD_PLOT_FILE_NAME = "posterior_std.pdf"
 TRACES_PLOT_FILE_NAME = "traces.pdf"
+WORST_TRACES_PLOT_FILE_NAME = "traces_worst.pdf"
+VIOLINS_PLOT_FILE_NAME = "violins_effective_sample_size_and_error.pdf"
+STANDARD_DEVIATION_RATIO_MAP_PLOT_FILE_NAME = "std_ratio_map.pdf"
+STANDARD_DEVIATION_RATIO_HISTOGRAM_PLOT_FILE_NAME = "std_ratio_histogram.pdf"
 AUTOCORRELATION_PLOT_FILE_NAME = "autocorrelation.pdf"
 SAMPLER_LOG_FILE_NAME = "sampler.log"
 
@@ -100,23 +121,24 @@ class ChainDiagnosticsSettings:
     Attributes:
         burn_in (int): Number of leading samples discarded from all diagnostics. The traces still
             show the whole chain, with the burn-in marked.
-        max_lag (int): Largest lag of the autocorrelation functions that are stored and plotted.
-            It must be smaller than half the number of samples after the burn-in (the chain is
-            split into two halves).
         plotted_components (tuple[int, ...]): Vertices whose trace and autocorrelation function
             are plotted: none (`()`), one or several. The effective sample size is always computed
             for all vertices.
+        num_worst_components (int): Number of vertices of the smallest effective sample size whose
+            traces are saved and plotted, at least 1.
     """
 
     burn_in: int
-    max_lag: int
     plotted_components: tuple[int, ...]
+    num_worst_components: int
 
     def __post_init__(self) -> None:
         if self.burn_in < 0:
             raise ValueError(f"burn_in must be non-negative, got {self.burn_in}.")
-        if self.max_lag < 1:
-            raise ValueError(f"max_lag must be at least 1, got {self.max_lag}.")
+        if self.num_worst_components < 1:
+            raise ValueError(
+                f"num_worst_components must be at least 1, got {self.num_worst_components}."
+            )
         if any(index < 0 for index in self.plotted_components):
             raise ValueError(
                 f"plotted_components must be non-negative, got {self.plotted_components}."
@@ -127,17 +149,23 @@ class ChainDiagnosticsSettings:
 
 # ==================================================================================================
 @dataclass(frozen=True)
-class LaplaceSpectrum(ArrayRecord):
-    r"""The eigenvalues of the Laplace approximation of a run.
+class WorstComponents(ArrayRecord):
+    """The vertices of the smallest effective sample size and their chains.
 
     Attributes:
-        eigenvalues (np.ndarray): Retained eigenvalues $\lambda_i$ of the misfit Hessian relative
-            to the prior precision, in descending order, shape `(rank,)`.
+        indices (np.ndarray): The vertices, by increasing effective sample size, shape
+            `(num_components,)`.
+        traces (np.ndarray): Angle chain [rad] of these vertices over the whole chain, shape
+            `(num_samples, num_components)`.
     """
 
-    FILE_NAMES: ClassVar[Mapping[str, str]] = {"eigenvalues": "hessian_eigenvalues.npy"}
+    FILE_NAMES: ClassVar[Mapping[str, str]] = {
+        "indices": "worst_component_indices.npy",
+        "traces": "worst_component_traces.npy",
+    }
 
-    eigenvalues: np.ndarray
+    indices: np.ndarray
+    traces: np.ndarray
 
 
 # ==================================================================================================
@@ -158,8 +186,8 @@ class McmcRunConfig(RunConfig):
         approximation (ComputedLaplaceApproximation | StoredLaplaceApproximation | None): Gaussian
             approximation of the posterior that proposes (pCN) or preconditions (MALA, HMC), or
             `None` for the prior.
-        diagnostics (ChainDiagnosticsSettings): Burn-in, lags and plotted vertices of the chain
-            diagnostics.
+        diagnostics (ChainDiagnosticsSettings): Burn-in, plotted vertices and number of worst
+            vertices of the chain diagnostics.
         num_samples (int): Number of samples of the chain.
         seed (int): Random seed of the chain.
         log_interval (int): Number of samples between two rows of the progress table.
@@ -181,13 +209,6 @@ class McmcRunConfig(RunConfig):
     log_interval: int
 
     def __post_init__(self) -> None:
-        half_length = (self.num_samples - self.diagnostics.burn_in) // 2
-        if half_length <= self.diagnostics.max_lag:
-            raise ValueError(
-                f"After the burn-in of {self.diagnostics.burn_in}, each half of the "
-                f"{self.num_samples} samples has {half_length}; it needs more than max_lag = "
-                f"{self.diagnostics.max_lag}."
-            )
         if isinstance(self.initial_state, LaplaceSampleInitialState) and self.approximation is None:
             raise ValueError("A start drawn from the approximation needs an approximation.")
 
@@ -200,25 +221,21 @@ class ChainDiagnostics(ArrayRecord):
     Attributes:
         effective_sample_size (np.ndarray): Split-chain effective sample size per vertex, shape
             `(num_vertices,)`; the number of samples for a constant vertex.
-        autocorrelation_time (np.ndarray): Same shape, in samples: the number of samples of the
-            two half-chains after the burn-in over the effective sample size.
         component_indices (np.ndarray): The plotted vertices, shape `(num_components,)`.
         component_traces (np.ndarray): Angle samples [rad] of these vertices over the whole chain,
             shape `(num_samples, num_components)`.
         component_autocorrelation (np.ndarray): Axial autocorrelation after the burn-in, shape
-            `(max_lag + 1, num_components)`.
+            `(num_lags, num_components)`, all lags of a half-chain.
     """
 
     FILE_NAMES: ClassVar[Mapping[str, str]] = {
         "effective_sample_size": "effective_sample_size.npy",
-        "autocorrelation_time": "autocorrelation_time.npy",
         "component_indices": "component_indices.npy",
         "component_traces": "component_traces.npy",
         "component_autocorrelation": "component_autocorrelation.npy",
     }
 
     effective_sample_size: np.ndarray
-    autocorrelation_time: np.ndarray
     component_indices: np.ndarray
     component_traces: np.ndarray
     component_autocorrelation: np.ndarray
@@ -242,10 +259,15 @@ class McmcRun(Run[McmcRunConfig]):
         **ChainDiagnostics.describe_files(
             {
                 "effective_sample_size": "Split-chain effective sample size per vertex.",
-                "autocorrelation_time": "Autocorrelation time per vertex, in samples.",
                 "component_indices": "Vertices of the trace and autocorrelation plots.",
                 "component_traces": "Angle chain of these vertices.",
                 "component_autocorrelation": "Axial autocorrelation of these vertices.",
+            }
+        ),
+        **WorstComponents.describe_files(
+            {
+                "indices": "Vertices of the smallest effective sample size, smallest first.",
+                "traces": "Angle chain of these vertices.",
             }
         ),
         **LaplaceSpectrum.describe_files(
@@ -277,18 +299,32 @@ class McmcRun(Run[McmcRunConfig]):
     @override
     def report(self, directory: RunDirectory) -> None:
         """Plot the summary and the diagnostics of the chain from the files of a finished run."""
-        plots, results, metrics = (
-            directory.plots_path,
-            directory.results_path,
-            directory.read_metrics(),
-        )
-        config = self.config
+        plots = directory.plots_path
         plots.mkdir(parents=True, exist_ok=True)
+        results = directory.results_path
+        metrics = directory.read_metrics()
         diagnostics = ChainDiagnostics.load(results)
         summary = PosteriorSummary.load(results)
-        data = PreprocessedData.load(self.project.resolve_path(config.problem.data_dir))
-        mesh = load_pyvista_mesh(self.project.resolve_path(config.problem.mesh_path))
+        data = PreprocessedData.load(self.project.resolve_path(self.config.problem.data_dir))
+        mesh = load_pyvista_mesh(self.project.resolve_path(self.config.problem.mesh_path))
 
+        self._plot_posterior(mesh, data, summary, metrics, plots)
+        self._plot_chain_diagnostics(mesh, diagnostics, metrics, plots)
+        self._plot_violins(summary, diagnostics, data, plots / VIOLINS_PLOT_FILE_NAME)
+        worst = WorstComponents.load(results)
+        self._plot_traces(worst.indices, worst.traces, plots / WORST_TRACES_PLOT_FILE_NAME)
+        self._plot_configured_components(diagnostics, plots)
+
+    def _plot_posterior(
+        self,
+        mesh: pv.DataSet,
+        data: PreprocessedData,
+        summary: PosteriorSummary,
+        metrics: Metrics,
+        plots: Path,
+    ) -> None:
+        """The posterior mean and standard deviation, and the standard deviation against that of a
+        stored Laplace approximation."""
         plot_axial_posterior_summary(
             mesh,
             data.ground_truth,
@@ -300,55 +336,32 @@ class McmcRun(Run[McmcRunConfig]):
             f"{metrics['posterior_std_mean_deg']:.3g} deg",
             std_file_name=POSTERIOR_STD_PLOT_FILE_NAME,
         )
-        for values, title, name, file_name in (
-            (
-                diagnostics.effective_sample_size,
-                f"Effective sample size, minimum {metrics['effective_sample_size_min']:.3g}",
-                "Effective sample size",
-                EFFECTIVE_SAMPLE_SIZE_MAP_PLOT_FILE_NAME,
-            ),
-            (
-                diagnostics.autocorrelation_time,
-                "Integrated autocorrelation time [samples], maximum "
-                f"{metrics['autocorrelation_time_max']:.3g}",
-                "Autocorrelation time",
-                AUTOCORRELATION_TIME_MAP_PLOT_FILE_NAME,
-            ),
-        ):
-            plot_fields([FieldPanel(mesh, values, title, name)], plots / file_name)
-        histogram_panel = HistogramPanel(
+        self._plot_standard_deviation_ratio(mesh, summary, plots)
+
+    @staticmethod
+    def _plot_chain_diagnostics(
+        mesh: pv.DataSet, diagnostics: ChainDiagnostics, metrics: Metrics, plots: Path
+    ) -> None:
+        """The effective sample size as a map and as a histogram."""
+        plot_field_and_histogram(
+            mesh,
             diagnostics.effective_sample_size,
+            f"Effective sample size, minimum {metrics['effective_sample_size_min']:.3g}",
             "Effective sample size",
-            y_label="Number of vertices",
+            plots / EFFECTIVE_SAMPLE_SIZE_MAP_PLOT_FILE_NAME,
+            plots / EFFECTIVE_SAMPLE_SIZE_HISTOGRAM_PLOT_FILE_NAME,
         )
-        plot_panels([histogram_panel], plots / EFFECTIVE_SAMPLE_SIZE_HISTOGRAM_PLOT_FILE_NAME)
-        histogram_panel = HistogramPanel(
-            diagnostics.autocorrelation_time,
-            "Integrated autocorrelation time [samples]",
-            y_label="Number of vertices",
-        )
-        plot_panels([histogram_panel], plots / AUTOCORRELATION_TIME_HISTOGRAM_PLOT_FILE_NAME)
+
+    def _plot_configured_components(self, diagnostics: ChainDiagnostics, plots: Path) -> None:
+        """The traces and the autocorrelation of the vertices of the configuration, if any."""
         if diagnostics.component_indices.size == 0:
             return
-        labels = [rf"$\alpha_{{{index}}}$" for index in diagnostics.component_indices]
-        traces = diagnostics.component_traces
-        sample_indices = np.arange(traces.shape[0], dtype=np.float64)
-        burn_in_line = {"End of burn-in": float(config.diagnostics.burn_in)}
-        trace_panels = [
-            LinePanel(
-                [Line(sample_indices, trace)],
-                x_label="Sample" if index == len(labels) - 1 else "",
-                y_label=f"{label} [rad]",
-                vertical_lines=burn_in_line,
-            )
-            for index, (trace, label) in enumerate(zip(traces.T, labels, strict=True))
-        ]
-        plot_panels(
-            trace_panels,
+        self._plot_traces(
+            diagnostics.component_indices,
+            diagnostics.component_traces,
             plots / TRACES_PLOT_FILE_NAME,
-            max_num_columns=1,
-            panel_size=(8.0, 2.2),
         )
+        labels = [rf"$\alpha_{{{index}}}$" for index in diagnostics.component_indices]
         autocorrelation = diagnostics.component_autocorrelation
         lags = np.arange(autocorrelation.shape[0], dtype=np.float64)
         line_panel = LinePanel(
@@ -362,6 +375,101 @@ class McmcRun(Run[McmcRunConfig]):
             horizontal_lines={"": 0.0},
         )
         plot_panels([line_panel], plots / AUTOCORRELATION_PLOT_FILE_NAME)
+
+    @staticmethod
+    def _plot_violins(
+        summary: PosteriorSummary,
+        diagnostics: ChainDiagnostics,
+        data: PreprocessedData,
+        path: Path,
+    ) -> None:
+        """Violins over the vertices, observed and unobserved ones side by side: the effective
+        sample size, and the absolute axial error of the posterior mean against the prior mean
+        (the baseline)."""
+        observed_vertices = data.observed_vertex_indices
+        ess_observed, ess_unobserved = split_at_observed_vertices(
+            diagnostics.effective_sample_size, observed_vertices
+        )
+        errors = {
+            "Prior mean": data.prior_mean,
+            "Posterior mean": summary.axial_mean,
+        }
+        error_degrees = [
+            compute_absolute_axial_error_degrees(
+                compute_axial_data_diff(estimate, data.ground_truth)
+            )
+            for estimate in errors.values()
+        ]
+        split_errors = [
+            split_at_observed_vertices(error, observed_vertices) for error in error_degrees
+        ]
+        series_labels = ("Observed", "Unobserved")
+        panels = [
+            ViolinPanel(
+                [ess_observed],
+                ["Chain"],
+                second_values=[ess_unobserved],
+                series_labels=series_labels,
+                y_label="Effective sample size",
+                title="Effective sample size",
+                y_scale="log",
+            ),
+            ViolinPanel(
+                [observed for observed, _ in split_errors],
+                list(errors),
+                second_values=[unobserved for _, unobserved in split_errors],
+                series_labels=series_labels,
+                y_label=plot_labels.ABSOLUTE_AXIAL_ERROR,
+                title="Axial error",
+                lower_bound=0.0,
+                upper_bound=90.0,
+            ),
+        ]
+        plot_panels(panels, path, max_num_columns=2, panel_size=(5.0, 4.5))
+
+    def _plot_traces(self, indices: np.ndarray, traces: np.ndarray, path: Path) -> None:
+        """One panel per vertex: its chain over all samples, with the end of the burn-in."""
+        sample_indices = np.arange(traces.shape[0], dtype=np.float64)
+        burn_in_line = {"End of burn-in": float(self.config.diagnostics.burn_in)}
+        panels = [
+            LinePanel(
+                [Line(sample_indices, trace)],
+                x_label="Sample" if column == len(indices) - 1 else "",
+                y_label=rf"$\alpha_{{{index}}}$ [rad]",
+                vertical_lines=burn_in_line,
+            )
+            for column, (trace, index) in enumerate(zip(traces.T, indices, strict=True))
+        ]
+        plot_panels(panels, path, max_num_columns=1, panel_size=(8.0, 2.2))
+
+    def _plot_standard_deviation_ratio(
+        self, mesh: pv.DataSet, summary: PosteriorSummary, plots: Path
+    ) -> None:
+        """Map and histogram of the standard deviation of the chain over that of the Laplace run
+        of a stored approximation; nothing for another approximation, or a Laplace run without
+        its summary."""
+        approximation = self.config.approximation
+        if not isinstance(approximation, StoredLaplaceApproximation):
+            return
+        laplace_std_path = (
+            self.project.resolve_path(approximation.laplace_path)
+            / PosteriorSummary.FILE_NAMES["axial_std"]
+        )
+        if not laplace_std_path.is_file():
+            return
+        ratio = compute_standard_deviation_ratio(summary.axial_std, np.load(laplace_std_path))
+        median = float(np.nanmedian(ratio))
+        plot_field_and_histogram(
+            mesh,
+            ratio,
+            "Posterior standard deviation of the chain over the Laplace approximation, "
+            f"median {median:.2f}",
+            plot_labels.STANDARD_DEVIATION_RATIO,
+            plots / STANDARD_DEVIATION_RATIO_MAP_PLOT_FILE_NAME,
+            plots / STANDARD_DEVIATION_RATIO_HISTOGRAM_PLOT_FILE_NAME,
+            cmap="coolwarm",
+            clim=(0.0, 2.0),
+        )
 
     @override
     def _execute(self, directory: RunDirectory, logger: logging.Logger) -> Metrics:
@@ -425,7 +533,13 @@ class McmcRun(Run[McmcRunConfig]):
         with steps.step("Computing the chain diagnostics"):
             diagnostics = compute_chain_diagnostics(chain, config.diagnostics)
             diagnostics.save(directory.results_path)
+            compute_worst_components(
+                chain, diagnostics.effective_sample_size, config.diagnostics.num_worst_components
+            ).save(directory.results_path)
         effective_sample_size = diagnostics.effective_sample_size
+        # The integrated autocorrelation time in samples: those of the two half-chains over the ESS
+        num_half_chain_samples = 2 * ((config.num_samples - config.diagnostics.burn_in) // 2)
+        autocorrelation_time = num_half_chain_samples / effective_sample_size
         logger.info(f"      {describe_array('effective sample size', effective_sample_size)}")
 
         return {
@@ -437,8 +551,8 @@ class McmcRun(Run[McmcRunConfig]):
             "effective_sample_size_per_second_min": float(
                 np.nanmin(effective_sample_size) / sampling_seconds
             ),
-            "autocorrelation_time_median": float(np.nanmedian(diagnostics.autocorrelation_time)),
-            "autocorrelation_time_max": float(np.nanmax(diagnostics.autocorrelation_time)),
+            "autocorrelation_time_median": float(np.nanmedian(autocorrelation_time)),
+            "autocorrelation_time_max": float(np.nanmax(autocorrelation_time)),
             "posterior_std_mean_deg": float(np.mean(posterior_std_degrees)),
             "posterior_std_max_deg": float(np.max(posterior_std_degrees)),
         }
@@ -491,7 +605,7 @@ def compute_chain_diagnostics(
 
     Args:
         chain (SampleArray): Angle samples [rad], shape `(num_samples, num_vertices)`.
-        settings (ChainDiagnosticsSettings): Burn-in, lags and plotted vertices.
+        settings (ChainDiagnosticsSettings): Burn-in and plotted vertices.
 
     Returns:
         ChainDiagnostics: The diagnostics.
@@ -499,7 +613,7 @@ def compute_chain_diagnostics(
     Raises:
         ValueError: If a plotted vertex is not a vertex of the chain.
     """
-    num_samples, num_vertices = chain.shape
+    num_vertices = chain.shape[1]
     if any(index >= num_vertices for index in settings.plotted_components):
         raise ValueError(
             f"plotted_components {settings.plotted_components} must be smaller than the "
@@ -507,18 +621,77 @@ def compute_chain_diagnostics(
         )
     indices = np.array(settings.plotted_components, dtype=np.int64)
     effective_sample_size = compute_axial_effective_sample_size([chain], burn_in=settings.burn_in)
-    num_half_chain_samples = 2 * ((num_samples - settings.burn_in) // 2)
-    traces = np.empty((num_samples, 0))
-    autocorrelation = np.empty((settings.max_lag + 1, 0))
+    traces = np.empty((chain.shape[0], 0))
+    autocorrelation = np.empty((0, 0))
     if indices.size > 0:
         traces = np.asarray(read_columns(chain, 0, indices))
         autocorrelation = compute_axial_autocorrelation(
             [chain], burn_in=settings.burn_in, vertex_indices=indices
-        )[: settings.max_lag + 1]
+        )
     return ChainDiagnostics(
         effective_sample_size=effective_sample_size,
-        autocorrelation_time=num_half_chain_samples / effective_sample_size,
         component_indices=indices,
         component_traces=traces,
         component_autocorrelation=autocorrelation,
     )
+
+
+def compute_worst_components(
+    chain: SampleArray, effective_sample_size: NDArray[np.float64], num_components: int
+) -> WorstComponents:
+    """The vertices of the smallest effective sample size, with their whole chains.
+
+    Args:
+        chain (SampleArray): Angle samples [rad], shape `(num_samples, num_vertices)`.
+        effective_sample_size (np.ndarray): Effective sample size per vertex, shape
+            `(num_vertices,)`; a vertex without a defined value (`nan`) comes last.
+        num_components (int): Number of vertices, at most the number of vertices of the chain.
+
+    Returns:
+        WorstComponents: The vertices by increasing effective sample size, and their chains.
+
+    Raises:
+        ValueError: If `num_components` is not in `[1, num_vertices]` or the effective sample size
+            has not one entry per vertex.
+    """
+    num_vertices = chain.shape[1]
+    if effective_sample_size.shape != (num_vertices,):
+        raise ValueError(
+            f"The effective sample size has shape {effective_sample_size.shape}, the chain "
+            f"{num_vertices} vertices."
+        )
+    if not 1 <= num_components <= num_vertices:
+        raise ValueError(f"num_components must be in [1, {num_vertices}], got {num_components}.")
+    indices = np.argsort(effective_sample_size, kind="stable")[:num_components].astype(np.int64)
+    return WorstComponents(indices=indices, traces=np.asarray(read_columns(chain, 0, indices)))
+
+
+def compute_standard_deviation_ratio(
+    standard_deviation: NDArray[np.float64], reference_standard_deviation: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """The standard deviation per vertex over a reference one, `nan` where that is zero.
+
+    Args:
+        standard_deviation (np.ndarray): E.g. that of a chain, shape `(num_vertices,)`.
+        reference_standard_deviation (np.ndarray): E.g. that of the Laplace approximation, same
+            shape.
+
+    Returns:
+        np.ndarray: The ratio, shape `(num_vertices,)`.
+
+    Raises:
+        ValueError: If the shapes differ.
+    """
+    if standard_deviation.shape != reference_standard_deviation.shape:
+        raise ValueError(
+            f"The standard deviations have shapes {standard_deviation.shape} and "
+            f"{reference_standard_deviation.shape}."
+        )
+    ratio = np.full(standard_deviation.shape, np.nan)
+    np.divide(
+        standard_deviation,
+        reference_standard_deviation,
+        out=ratio,
+        where=reference_standard_deviation > 0.0,
+    )
+    return ratio

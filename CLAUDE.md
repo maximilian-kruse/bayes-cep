@@ -13,7 +13,7 @@ priors) and `eikonax` (`../eikonax`, differentiable eikonal solver); runs and st
 `pystuds`: `mesh/`, `model/`, `optimization/`, `laplace/`, `mcmc/`, `statistics/`,
 `prior_calibration/`, `preprocessing/` and `visualization/`. The runs in `runs/` (preprocessing,
 MAP with optional held-out split, Laplace, MCMC, moment fit, prior mean) and the post-processing
-`scripts/postprocess/` are ported. There are no study modules yet (`studies/` does not exist): they
+`scripts/` are ported. There are no study modules yet (`studies/` does not exist): they
 are written when a study is needed.
 
 **Procedure (non-trivial tasks):** inspect code/conventions → short plan → smallest appropriate
@@ -86,6 +86,8 @@ fiber-orientation angle per mesh vertex.
   `statistics/` (axial, mod $\pi$: mean and standard deviation via the doubled-angle resultant,
   streamed over a chain with `ls_bayesian.mcmc.storage.iterate_sample_blocks`; error metrics;
   `correlation_length.py`: correlation length estimated from samples),
+  `posterior_calibration.py`: coverage of the truth by a posterior standard deviation and the
+  calibration curve,
   with the diagnostics of a chain on `sin(2(theta - mean))` in `mcmc/diagnostics.py`.
 - `visualization/`: plotting on arrays and paths, never configs, used only by the report step and
   the notebooks; no `pyplot`. Modules are named after the plot type. `panel_plots.plot_panels`
@@ -115,7 +117,7 @@ the id). A **study** is a fixed list of runs from a base config plus sweeps (`Ax
   `_execute(directory, logger) -> Metrics`. `RunDirectory` gives `path`, `results_path`,
   `plots_path`, `log_path`, `read_metrics()`, `read_state()` and `read_config()`.
 - Configs are serialized by `ConfigCodec`: dataclasses, paths, enums, numbers, strings, `None` and
-  tuples/lists/dicts of these; no arbitrary objects (so `LaplaceEigenproblemSettings` holds the
+  tuples/lists/dicts of these; no arbitrary objects (so `LaplaceEigenproblemSettings` of `shared/laplace_eigenpairs.py` holds the
   settings of the eigensolver, not the solver). Union fields are resolved through the `__type__`
   tag, `numbers.Real` fields keep their number as it was. A bare relative path in a config is
   relative to the repository root (`PROJECT.resolve_path`), so run ids do not depend on the
@@ -126,7 +128,9 @@ the id). A **study** is a fixed list of runs from a base config plus sweeps (`Ax
     data locations are arguments), `project.py` (`PROJECT`, the repository as a `pystuds`
     project), `records.py` (`ArrayRecord` with `describe_files` for the `outputs` of a run,
     `describe_array`), `posterior_summary.py` (`PosteriorSummary`, the axial mean and standard
-    deviation of the Laplace and MCMC runs, and its plots), `preprocessed_data.py`
+    deviation of the Laplace and MCMC runs, and its plots), `laplace_eigenpairs.py`
+    (`LaplaceEigenproblemSettings` and the eigenpair files, shared by the Laplace and MCMC runs),
+    `field_plots.py` (a quantity per vertex as map and histogram), `preprocessed_data.py`
     (`PreprocessedData`, the contract between the preprocessing run and the inference runs),
     `inference.py`
     (`InferenceProblemConfig`, embedded as `problem` in the other configs; `assemble_posterior`),
@@ -145,8 +149,11 @@ the id). A **study** is a fixed list of runs from a base config plus sweeps (`Ax
     `StoredLaplaceApproximation` (the eigenpairs of a finished `laplace.py` run, shared by a sweep
     of chains), both in `shared/mcmc_approximation.py`; `initial_state` may be a draw from the
     approximation. The algorithm (pCN, MALA, HMC) is the type of `sampler`. The run streams the
-    chain diagnostics; `compute_posterior_summary` and `compute_chain_diagnostics` are module
-    functions.
+    chain diagnostics and keeps the chains of the vertices of the smallest effective sample size
+    (`WorstComponents`) and plots violins of the effective sample size and of the error against the prior
+    mean; with a stored approximation its report compares the posterior standard
+    deviation of the chain with that of the Laplace run. `compute_posterior_summary` and
+    `compute_chain_diagnostics` are module functions.
   - The prior is calibrated by two runs: `moment_fit.py` scores a grid of kappa/tau against the
     fiber field of one patient (a study sweeps the patients), and `prior_mean.py` chooses the
     constant prior mean that fits synthetic observations best (the file a preprocessing run reads
@@ -157,20 +164,25 @@ the id). A **study** is a fixed list of runs from a base config plus sweeps (`Ax
   `root` is the study directory. A study of inference runs sweeps `problem.data_dir` over the
   `results` directories of the preprocessing runs. After `bcep-study collect` (which writes
   `<study>/summary/run_table.csv`: the swept parameters and the metrics), the scripts in
-  `scripts/postprocess/` post-process it: `map_study.py` (heatmaps over kappa/tau, run
-  comparisons), `mcmc_study.py` (step-width comparison, and the pooled posterior of the chains
+  `scripts/` post-process it: `map_study.py` (heatmaps over kappa/tau, run
+  comparisons, and the best prior of each noise model by error and by held-out score: violins,
+  seed spread, error CDFs and MAP fields; the best priors need the error arrays of the MAP runs),
+  `mcmc_study.py` (step-width comparison, and the pooled posterior of the chains
   that differ by their seed),
-  `map_best_priors_study.py` (the best prior of each noise model by error and by held-out score:
-  violins, seed spread, error CDFs and MAP fields; needs the error arrays of the MAP runs),
+  `laplace_study.py` (calibration of the Laplace approximations over the grid: coverage of the
+  truth by the posterior standard deviation, as heatmaps, calibration curves, violins of the
+  standard deviation and fields; the
+  Laplace run reports the coverage as metrics),
   `prior_selection_study.py` (prior selection by skill, Laplace evidence or held-out
   score; the studies must sweep `problem.data_dir`, `problem.prior.kappa` and `problem.prior.tau`),
   `moment_fit_study.py` (pools the moment fits of the patients: best pairs,
   out-of-sample table, pooled estimate). They share `runs/shared/study_summary.py` (reading the
   done runs of a study, the data directory of a run, the kappa/tau heatmap); the selection script
   writes all its files into the summary directory of the MAP study. Run them with
-  `pixi run python scripts/postprocess/<name>.py`.
+  `pixi run python scripts/<name>.py`.
 - Notebooks (`notebooks/`) are for demonstration. What they save (the MAP estimate, the Laplace
-  eigenpairs, the synthetic ground truth) gets a record of its settings, input hashes and code
+  eigenpairs, the MCMC chain, the synthetic ground truth, the preprocessed meshes and fields, the UACs and the
+  transferred fibers) gets a record of its settings, input hashes and code
   state next to it (`bayes_cep.provenance`: `write_provenance`, `find_differences_to_provenance`),
   which is compared on loading; they save no other data: `map`, `laplace`,
   `mcmc`, `prior_calibration`, `prior_exploration`, `forward_map`, `data_preprocessing`,
@@ -178,7 +190,9 @@ the id). A **study** is a fixed list of runs from a base config plus sweeps (`Ax
   The `map` notebook can save its MAP estimate (`SAVE_MAP`) and load it again (`LOAD_SAVED_MAP`);
   the `laplace` notebook loads that estimate, and can save the eigenpairs of its Laplace
   approximation (`SAVE_LAPLACE`) and reuse them (`LOAD_SAVED_LAPLACE`); the `mcmc` notebook reads
-  the MAP estimate of a finished run. They import only
+  the MAP estimate of a finished run and can save its chain (`SAVE_CHAIN`) and load it again
+  (`LOAD_SAVED_CHAIN`); `data_preprocessing` and `uac_transfer` load their saved
+  results with `LOAD_SAVED_RESULT`. They import only
   from `bayes_cep`, never from `runs` (their parameters are spelled out). Do not execute them
   unasked. Build panels first and pass them to `plot_panels`; no long nested plot calls.
 

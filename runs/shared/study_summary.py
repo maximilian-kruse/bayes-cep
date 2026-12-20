@@ -15,6 +15,8 @@ Functions:
     find_best_seed_run_id: The run of one prior with the lowest final loss.
     pivot_over_prior_grid: Values of runs on the (tau, kappa) grid.
     plot_prior_grid: Heatmap of the values on the (tau, kappa) grid.
+    find_grid_center: The middle prior of the grid of a data set.
+    name_selected_priors: The center and corners of the grid, and further priors, with names.
 """
 
 import json
@@ -35,6 +37,8 @@ KAPPA_COLUMN = "problem.prior.kappa"
 TAU_COLUMN = "problem.prior.tau"
 DATA_DIR_COLUMN = "problem.data_dir"
 SEED_COLUMN = "initial_guess.seed"
+
+Prior = tuple[float, float]  # (kappa, tau)
 
 
 def read_done_runs(study: StudyDirectory, required_columns: frozenset[str]) -> pd.DataFrame:
@@ -241,3 +245,59 @@ def find_best_seed_run_id(runs: pd.DataFrame, kappa: float, tau: float) -> str:
     if finite.empty:
         raise ValueError(f"No run of kappa {kappa:g}, tau {tau:g} has a finite final loss.")
     return str(finite.loc[finite["loss_final"].idxmin(), "run_id"])
+
+
+def find_grid_center(runs: pd.DataFrame) -> Prior:
+    """The center of the grid of $\\kappa$ and $\\tau$ of the runs: the middle value of each (the
+    upper one for an even number)."""
+    kappas = np.sort(runs[KAPPA_COLUMN].unique())
+    taus = np.sort(runs[TAU_COLUMN].unique())
+    return float(kappas[len(kappas) // 2]), float(taus[len(taus) // 2])
+
+
+def name_selected_priors(runs: pd.DataFrame, extra_priors: list[Prior]) -> dict[Prior, str]:
+    """The priors to show in the violins of a data set, with their names.
+
+    These are the center and the four corners of the grid of $\\kappa$ and $\\tau$ (the middle
+    and the extreme values of each; they do not depend on the results) and the priors given on the
+    command line. Grid points missing in `runs` are left out. A prior with several roles (on a grid
+    of two values per axis the center is a corner) gets all of them in its name.
+
+    Args:
+        runs (pd.DataFrame): The runs of the data set.
+        extra_priors (list[Prior]): Further priors; each must be in `runs`.
+
+    Returns:
+        dict[Prior, str]: The name of each selected prior, in the order of the roles.
+
+    Raises:
+        SystemExit: If an extra prior has no run.
+    """
+    kappas = np.sort(runs[KAPPA_COLUMN].unique())
+    taus = np.sort(runs[TAU_COLUMN].unique())
+    center = find_grid_center(runs)
+    existing = {
+        (float(kappa), float(tau))
+        for kappa, tau in zip(runs[KAPPA_COLUMN], runs[TAU_COLUMN], strict=True)
+    }
+    grid_roles = {
+        "Center": center,
+        rf"Low {plot_labels.KAPPA}, low {plot_labels.TAU}": (kappas[0], taus[0]),
+        rf"Low {plot_labels.KAPPA}, high {plot_labels.TAU}": (kappas[0], taus[-1]),
+        rf"High {plot_labels.KAPPA}, low {plot_labels.TAU}": (kappas[-1], taus[0]),
+        rf"High {plot_labels.KAPPA}, high {plot_labels.TAU}": (kappas[-1], taus[-1]),
+    }
+    roles: dict[Prior, list[str]] = {}
+    for role, (kappa, tau) in grid_roles.items():
+        if (float(kappa), float(tau)) in existing:
+            roles.setdefault((float(kappa), float(tau)), []).append(role)
+    for prior in extra_priors:
+        if prior not in existing:
+            raise SystemExit(f"The study has no run with kappa {prior[0]:g}, tau {prior[1]:g}.")
+        roles.setdefault(prior, [])
+    return {
+        prior: f"{' = '.join(names)}\n{plot_labels.format_prior(*prior)}"
+        if names
+        else plot_labels.format_prior(*prior)
+        for prior, names in roles.items()
+    }

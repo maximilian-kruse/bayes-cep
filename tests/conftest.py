@@ -111,5 +111,5 @@ def map_study_script() -> ModuleType:
 
 
 @pytest.fixture(scope="session")
-def map_best_priors_script() -> ModuleType:
-    return load_script("map_best_priors_study")
+def laplace_study_script() -> ModuleType:
+    return load_script("laplace_study")

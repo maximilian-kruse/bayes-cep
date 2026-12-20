@@ -10,6 +10,7 @@ Constants:
     ERROR_THRESHOLDS_DEGREES: Thresholds of the fractions of simplices with a smaller error.
 
 Functions:
+    compute_absolute_axial_error_degrees: Absolute error in degrees, within its bounds.
     compute_axial_error_metrics: Scalar summary of the absolute axial error.
     compute_empirical_cdf: Sorted values and the fraction of values up to each of them.
     compute_skill_score: Improvement of an error over the error of a baseline.
@@ -20,6 +21,24 @@ from numpy.typing import NDArray
 
 ERROR_PERCENTILES = (90, 95, 99)
 ERROR_THRESHOLDS_DEGREES = (5, 10, 20)
+
+
+def compute_absolute_axial_error_degrees(
+    axial_difference: NDArray[np.floating],
+) -> NDArray[np.float64]:
+    """The absolute axial error in degrees, in `[0, 90]`.
+
+    The axial difference is at most $\\pi/2$ in magnitude up to rounding, so the clipping only
+    removes rounding (e.g. of a single-precision difference), which would otherwise leave a
+    violin of the distribution beyond its bounds.
+
+    Args:
+        axial_difference (np.ndarray): Signed axial difference in radians, any shape.
+
+    Returns:
+        np.ndarray: The absolute error in degrees, same shape, float64.
+    """
+    return np.clip(np.degrees(np.abs(axial_difference.astype(np.float64))), 0.0, 90.0)
 
 
 def compute_axial_error_metrics(

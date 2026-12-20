@@ -17,33 +17,33 @@ Classes:
 """
 
 import logging
-import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, override
 
 import numpy as np
-from ls_bayesian.lowrank.eigensolvers import (
-    RandomizedDoublePassSettings,
-    RandomizedDoublePassSolver,
-)
-from ls_bayesian.posterior.posterior import LogPosterior
-from numpy.typing import NDArray
 from pystuds.config import RunConfig
 from pystuds.directories import RunDirectory
 from pystuds.run import Metrics, Run, StepReporter
 
-from bayes_cep.laplace.builder import LaplaceApproximation, LaplaceBuilder, LaplaceSettings
 from bayes_cep.mesh.io import load_pyvista_mesh
 from bayes_cep.statistics.axial_statistics import compute_axial_mean_and_std
 from bayes_cep.visualization import plot_labels
-from bayes_cep.visualization.histogram_plots import HistogramPanel
 from bayes_cep.visualization.line_plots import Line, LinePanel
-from bayes_cep.visualization.mesh_plots import FieldPanel, plot_fields
 from bayes_cep.visualization.panel_plots import plot_panels
+from runs.shared.field_plots import plot_field_and_histogram
 from runs.shared.inference import InferenceProblemConfig, assemble_posterior
-from runs.shared.posterior_summary import PosteriorSummary, plot_axial_posterior_summary
+from runs.shared.laplace_eigenpairs import (
+    EIGENVALUES_FILE_NAME,
+    EIGENVECTORS_FILE_NAME,
+    LaplaceEigenproblemSettings,
+)
+from runs.shared.posterior_summary import (
+    PosteriorSummary,
+    compute_calibration_metrics,
+    plot_axial_posterior_summary,
+)
 from runs.shared.preprocessed_data import PreprocessedData
 from runs.shared.records import ArrayRecord, describe_array
 
@@ -52,69 +52,6 @@ POINTWISE_STANDARD_DEVIATION_PLOT_FILE_NAME = "pointwise_standard_deviation.pdf"
 AXIAL_STANDARD_DEVIATION_PLOT_FILE_NAME = "axial_standard_deviation.pdf"
 SPECTRUM_PLOT_FILE_NAME = "eigenvalue_spectrum.pdf"
 STD_HISTOGRAM_PLOT_FILE_NAME = "pointwise_std_histogram.pdf"
-
-
-# ==================================================================================================
-@dataclass(frozen=True)
-class LaplaceEigenproblemSettings:
-    """The eigenproblem of the Laplace approximation, in a form a run configuration can hold.
-
-    The library settings ([`LaplaceSettings`][bayes_cep.laplace.builder.LaplaceSettings]) hold an
-    eigensolver object, which a configuration cannot serialize; this holds the settings of the
-    randomized double-pass solver instead and builds the library settings.
-
-    Attributes:
-        eigensolver (RandomizedDoublePassSettings): Oversampling and seed of the sketch.
-        num_eigenvalues (int): Number of dominant eigenpairs to compute.
-        minimum_eigenvalue (float): Eigenpairs with an eigenvalue at most this large are dropped.
-    """
-
-    eigensolver: RandomizedDoublePassSettings
-    num_eigenvalues: int
-    minimum_eigenvalue: float
-
-    def build_settings(self) -> LaplaceSettings:
-        """The settings of [`LaplaceBuilder`][bayes_cep.laplace.builder.LaplaceBuilder]."""
-        return LaplaceSettings(
-            eigensolver=RandomizedDoublePassSolver(self.eigensolver),
-            num_eigenvalues=self.num_eigenvalues,
-            minimum_eigenvalue=self.minimum_eigenvalue,
-        )
-
-    def compute_approximation(
-        self,
-        log_posterior: LogPosterior,
-        map_estimate: NDArray[np.float64],
-        steps: StepReporter,
-        logger: logging.Logger,
-    ) -> tuple[LaplaceApproximation, float]:
-        """Evaluate the Hessian at the MAP estimate and compute its dominant eigenpairs.
-
-        Args:
-            log_posterior (LogPosterior): The posterior.
-            map_estimate (np.ndarray): The point the approximation is centered at, one angle [rad]
-                per vertex.
-            steps (StepReporter): Reporter of the run, for the numbered progress steps.
-            logger (logging.Logger): Logger of the run.
-
-        Returns:
-            tuple[LaplaceApproximation, float]: The approximation and the seconds it took.
-        """
-        start = time.perf_counter()
-        with steps.step(
-            f"Computing {self.num_eigenvalues} eigenpairs of the misfit Hessian "
-            "(randomized double pass)"
-        ):
-            approximation = LaplaceBuilder(self.build_settings(), log_posterior).build(map_estimate)
-        seconds = time.perf_counter() - start
-        eigenvalues = approximation.eigenpairs.eigenvalues
-        logger.info(f"      {describe_array('eigenvalues', eigenvalues)}")
-        logger.info(
-            f"      kept {eigenvalues.size} of {self.num_eigenvalues} eigenpairs; "
-            f"smallest kept eigenvalue {eigenvalues[-1]:.3e} "
-            "(directions beyond it are not corrected)"
-        )
-        return approximation, seconds
 
 
 # ==================================================================================================
@@ -161,8 +98,8 @@ class LaplaceResults(ArrayRecord):
     """
 
     FILE_NAMES: ClassVar[Mapping[str, str]] = {
-        "eigenvalues": "hessian_eigenvalues.npy",
-        "eigenvectors": "hessian_eigenvectors.npy",
+        "eigenvalues": EIGENVALUES_FILE_NAME,
+        "eigenvectors": EIGENVECTORS_FILE_NAME,
         "pointwise_std": "laplace_pointwise_std.npy",
     }
 
@@ -228,14 +165,14 @@ class LaplaceRun(Run[LaplaceRunConfig]):
             std_title="Axial standard deviation of the samples",
             std_file_name=AXIAL_STANDARD_DEVIATION_PLOT_FILE_NAME,
         )
-        pointwise_std_degrees = np.degrees(results.pointwise_std)
-        field_panel = FieldPanel(
+        plot_field_and_histogram(
             mesh,
-            pointwise_std_degrees,
+            np.degrees(results.pointwise_std),
             "Standard deviation of the angle (samples)",
-            "Standard deviation [deg]",
+            "Pointwise standard deviation [deg]",
+            plots / POINTWISE_STANDARD_DEVIATION_PLOT_FILE_NAME,
+            plots / STD_HISTOGRAM_PLOT_FILE_NAME,
         )
-        plot_fields([field_panel], plots / POINTWISE_STANDARD_DEVIATION_PLOT_FILE_NAME)
         lines = [
             Line(
                 np.arange(1, results.eigenvalues.size + 1.0, dtype=np.float64),
@@ -253,13 +190,6 @@ class LaplaceRun(Run[LaplaceRunConfig]):
             horizontal_lines={"": 1.0},
         )
         plot_panels([line_panel], plots / SPECTRUM_PLOT_FILE_NAME)
-        histogram_panel = HistogramPanel(
-            pointwise_std_degrees,
-            "Pointwise standard deviation [deg]",
-            "Number of vertices",
-            "pointwise standard deviation of the angle (samples)",
-        )
-        plot_panels([histogram_panel], plots / STD_HISTOGRAM_PLOT_FILE_NAME)
 
     @override
     def _execute(self, directory: RunDirectory, logger: logging.Logger) -> Metrics:
@@ -294,8 +224,14 @@ class LaplaceRun(Run[LaplaceRunConfig]):
             eigenvectors=eigenpairs.eigenvectors,
             pointwise_std=pointwise_std,
         ).save(directory.results_path)
-        PosteriorSummary(axial_mean=axial_mean, axial_std=axial_std).save(directory.results_path)
+        summary = PosteriorSummary(axial_mean=axial_mean, axial_std=axial_std)
+        summary.save(directory.results_path)
+        calibration_metrics = compute_calibration_metrics(
+            summary, assembled.data.ground_truth, assembled.data.observed_vertex_indices
+        )
+        logger.info(f"      calibration: {calibration_metrics}")
         return {
+            **calibration_metrics,
             "num_eigenpairs": int(eigenpairs.eigenvalues.size),
             "eigenvalue_max": float(eigenpairs.eigenvalues[0]),
             "eigenvalue_min": float(eigenpairs.eigenvalues[-1]),

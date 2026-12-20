@@ -1,7 +1,7 @@
 # Runs and studies
 
 The library in `src/` provides the building blocks. The application layer (`runs/`, the
-`bcep-study` command and `scripts/postprocess/`) is what lets you **run studies** with them: you
+`bcep-study` command and `scripts/`) is what lets you **run studies** with them: you
 describe an experiment, for example a sweep of the prior parameters or a comparison of samplers,
 as a base configuration and a sweep, and the application executes it run by run, locally or as a
 SLURM job array, stores every result with its configuration and provenance, and summarizes the
@@ -34,7 +34,7 @@ prior mean       moment fit (prior parameters from a fiber field, independent of
 | `PreprocessingRun` | mesh, basis vectors, a ground truth field, optionally a prior mean | the ground truth, the prior mean, the observed vertices and activation times, the noise variance (`PreprocessedData`) |
 | `MapRun` | the preprocessed data | the MAP estimate, the loss and gradient-norm histories (from the initial guess on), the errors against the ground truth per vertex (`axial_error.npy`, `activation_time_error.npy`); with a `split`, one fold of the observations is held out and the prediction is scored (`heldout_*` metrics) |
 | `LaplaceRun` | a MAP estimate | the dominant eigenpairs of the Gauss-Newton Hessian, the pointwise standard deviation, the axial posterior mean and standard deviation |
-| `McmcRun` | the preprocessed data, a start (prior mean, MAP estimate, a draw from the approximation) and optionally a Laplace approximation | the chain (a Zarr store), the axial posterior mean and standard deviation, the effective sample size and autocorrelation time |
+| `McmcRun` | the preprocessed data, a start (prior mean, MAP estimate, a draw from the approximation) and optionally a Laplace approximation | the chain (a Zarr store), the axial posterior mean and standard deviation, the effective sample size and autocorrelation time, the chains of the five vertices of the smallest effective sample size (plotted next to those of the configured vertices), violins of the effective sample size and of the error of the posterior mean against the prior mean (at the observed and the unobserved vertices) and, with a stored Laplace approximation, the ratio of the posterior standard deviations of the chain and the approximation (map and histogram) |
 | `MomentFitRun` | a mesh and an observed fiber field | the loss of a grid of $(\kappa, \tau)$ against the field ({doc}`../method/prior_calibration`) |
 | `PriorMeanRun` | the preprocessed inputs | the constant prior mean that fits synthetic observations best |
 
@@ -121,13 +121,13 @@ another directory, use `pixi run --manifest-path <repository> bcep-study ...`.
 
 ## Post-processing a study
 
-After `collect`, the scripts in `scripts/postprocess/` summarize the run table. Run them with
-`pixi run python scripts/postprocess/<name>.py`. They use only the runs in the state `done`.
+After `collect`, the scripts in `scripts/` summarize the run table. Run them with
+`pixi run python scripts/<name>.py`. They use only the runs in the state `done`.
 
 | Script | Study | Result |
 | --- | --- | --- |
-| `map_study.py` | MAP runs over $\kappa$, $\tau$ (and initial-guess seeds), optionally a cross-validation study over the whole grid | heatmaps of every metric over the prior parameters (the loss as its reduction from the initial guess; with `--cv-study-dir`, also of the held-out score and RMSE), lines of the median error with its 90th to 99th percentile band over $\tau$, and comparisons of the error distribution and the optimization history |
-| `map_best_priors_study.py` | the same MAP study, optionally with a cross-validation study | for the best prior of each data set (noise model) by the error and by the held-out score (the cross-validation study must cover the whole grid): violins of the axial and the activation-time error of the center and the corners of the prior grid (and of priors given by `--prior`), the spread over the initial guesses, and across the data sets the violins, the error distribution function and the MAP fields of the best priors |
+| `map_study.py` | MAP runs over $\kappa$, $\tau$ (and initial-guess seeds), optionally a cross-validation study over the whole grid | heatmaps of every metric over the prior parameters (the loss as its reduction from the initial guess; with `--cv-study-dir`, also of the held-out score and RMSE), lines of the median error with its 90th to 99th percentile band over $\tau$, and comparisons of the error distribution and the optimization history; and, for the best prior of each data set (noise model) by the error and by the held-out score (the cross-validation study must cover the whole grid),  |
+| `laplace_study.py` | Laplace runs over $\kappa$, $\tau$ (one per prior and data set) | the calibration of the posterior standard deviation against the ground truth: heatmaps of the coverage by one and two standard deviations, of the median standardized error and of the mean standard deviation; calibration curves of the center and corner priors; violins of the standard deviation at the observed and unobserved vertices, for those priors and for the center prior across the noise models; the standardized error on the mesh for the center prior ({doc}`../method/prior_calibration` for the priors, `bayes_cep.statistics.posterior_calibration` for the definitions) |
 | `prior_selection_study.py` | MAP runs over a grid of $(\kappa, \tau)$ for one ground truth, optionally with a Laplace study and a cross-validation study | the best pair by the skill of the MAP estimate (needs the truth), by the Laplace evidence and by the held-out score, and how well the last two agree with the first |
 | `mcmc_study.py` | MCMC runs over step widths and seeds | a step-width comparison; and, for chains that differ by seed only, the pooled posterior with R-hat and, with `--samples`, a credible interval |
 | `moment_fit_study.py` | moment fits of several patients | the best pairs, an out-of-sample table and the pooled estimate |

@@ -51,13 +51,14 @@ from bayes_cep.prior_calibration.moment_fit import (
     DistanceMetric,
     MomentFitSettings,
 )
-from runs.run_types.laplace import LaplaceEigenproblemSettings, LaplaceRunConfig
+from runs.run_types.laplace import LaplaceRunConfig
 from runs.run_types.map import MapRunConfig
 from runs.run_types.mcmc import ChainDiagnosticsSettings, McmcRunConfig
 from runs.run_types.moment_fit import MomentFitRunConfig
 from runs.run_types.preprocessing import PreprocessingRunConfig
 from runs.run_types.prior_mean import PriorMeanRunConfig
 from runs.shared.inference import InferenceProblemConfig
+from runs.shared.laplace_eigenpairs import LaplaceEigenproblemSettings
 from runs.shared.mcmc_approximation import (
     ComputedLaplaceApproximation,
     StoredLaplaceApproximation,
@@ -116,8 +117,9 @@ MCMC_SEED = 0
 MCMC_CHUNK_SIZE = 100
 MCMC_LOG_INTERVAL = 1
 MCMC_BURN_IN = 100
-MCMC_MAX_LAG = 200
 MCMC_PLOTTED_COMPONENTS = (0, 42, 100, 1000)
+# Vertices of the smallest effective sample size whose traces are saved and plotted
+MCMC_NUM_WORST_COMPONENTS = 5
 
 # Preconditioned samplers (with a Laplace approximation). With the exact Gaussian posterior as
 # approximation they would be rejection-free at a step width near 1, but the posterior is far from
@@ -127,9 +129,9 @@ MCMC_PLOTTED_COMPONENTS = (0, 42, 100, 1000)
 MCMC_PRECONDITIONED_STEP_WIDTH = 0.05
 
 # Laplace approximation. The misfit Hessian has at most one nonzero eigenvalue per observation, so
-# the rank is at most the number of observations (1000); the log shows the smallest kept
-# eigenvalue, and directions beyond it are not corrected. With 200 it is still above 1.
-LAPLACE_NUM_EIGENVALUES = 500
+# the rank is at most the number of observations (1000): this is that rank. The log shows the
+# smallest kept eigenvalue; directions beyond it are not corrected, so it should be well below 1.
+LAPLACE_NUM_EIGENVALUES = 1000
 LAPLACE_OVERSAMPLING = 10
 LAPLACE_MINIMUM_EIGENVALUE = 1e-6
 LAPLACE_NUM_SAMPLES = 1000
@@ -412,8 +414,8 @@ def reference_mcmc_config(
         approximation=None,
         diagnostics=ChainDiagnosticsSettings(
             burn_in=MCMC_BURN_IN,
-            max_lag=MCMC_MAX_LAG,
             plotted_components=MCMC_PLOTTED_COMPONENTS,
+            num_worst_components=MCMC_NUM_WORST_COMPONENTS,
         ),
         num_samples=MCMC_NUM_SAMPLES,
         seed=MCMC_SEED,

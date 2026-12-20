@@ -16,6 +16,10 @@ Constants:
     LOSS_REDUCTION: The reduction of the loss from the initial guess to the end of an optimization.
     MAP_ESTIMATE, PRIOR_MEAN: The estimate and the prior mean.
     ABSOLUTE_AXIAL_ERROR: The absolute axial error in degrees.
+    STANDARDIZED_ABSOLUTE_ERROR, AXIAL_STANDARD_DEVIATION: The absolute axial error in units of the
+        posterior standard deviation $s$, and that standard deviation in degrees.
+    STANDARD_DEVIATION_RATIO: The standard deviation of a chain over that of the Laplace
+        approximation.
     ACTIVATION_TIME_ERROR: The activation time of a parameter minus that of the ground truth.
     EIGENVALUE, INDEX: An eigenvalue and the index of it.
     CONSTANT_PRIOR_MEAN: A prior mean that is the same angle at every vertex, in degrees.
@@ -42,6 +46,10 @@ ACTIVATION_TIME_ERROR = r"$t - t_{\mathrm{true}}$"
 EIGENVALUE = r"$\lambda$"
 INDEX = r"$i$"
 CONSTANT_PRIOR_MEAN = r"$\bar{\alpha}$ [deg]"
+# `\vert`, not `|`: the text of a mesh panel is rendered by VTK, which fails on a bare bar
+STANDARDIZED_ABSOLUTE_ERROR = r"$\vert\Delta\alpha\vert / s$"
+AXIAL_STANDARD_DEVIATION = r"$s$ [deg]"
+STANDARD_DEVIATION_RATIO = r"$s_\mathrm{MCMC} / s_\mathrm{Laplace}$"
 SQUARED_MISFIT = r"$\|t_{\mathrm{obs}}(\alpha) - y\|^2$"
 
 

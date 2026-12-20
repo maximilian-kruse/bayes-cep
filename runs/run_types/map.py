@@ -9,7 +9,7 @@ With a `split` the run is one fold of a cross-validation of the prior parameters
 one fold of the observations, maximizes the posterior of the others and predicts the activation
 times at the held-out vertices. That score does not use the ground truth, so it is available for
 real data as well. A study sweeps the prior parameters and the folds;
-`scripts/postprocess/prior_selection_study.py` averages the score over the folds.
+`scripts/prior_selection_study.py` averages the score over the folds.
 
 Classes:
     MapRunConfig: Which posterior to maximize, with which optimizer, and optionally which fold of
@@ -55,6 +55,7 @@ from bayes_cep.prior_calibration.cross_validation import (
 )
 from bayes_cep.statistics.axial_error_metrics import (
     ERROR_THRESHOLDS_DEGREES,
+    compute_absolute_axial_error_degrees,
     compute_axial_error_metrics,
     compute_empirical_cdf,
     compute_skill_score,
@@ -362,9 +363,8 @@ class MapRun(Run[MapRunConfig]):
         """The distribution over the vertices of the axial error, and of the arrival-time error
         at the observed and at the unobserved vertices (the latter on a scale that is linear
         within one standard deviation of the noise), of the prior mean and of the MAP estimate."""
-        # The axial difference is at most pi/2 up to rounding
         axial_errors_degrees = [
-            np.clip(np.degrees(np.abs(axial_error.astype(np.float64))), 0.0, 90.0)
+            compute_absolute_axial_error_degrees(axial_error)
             for axial_error in (errors.prior_mean_axial_error, errors.axial_error)
         ]
         activation_time_errors = [
@@ -374,8 +374,7 @@ class MapRun(Run[MapRunConfig]):
                 errors.activation_time_error,
             )
         ]
-        is_observed = np.zeros(activation_time_errors[0].shape, dtype=bool)
-        is_observed[data.observed_vertex_indices] = True
+        is_observed = data.observed_mask
         labels = [plot_labels.PRIOR_MEAN, plot_labels.MAP_ESTIMATE]
         axial_panel = ViolinPanel(
             axial_errors_degrees,
@@ -585,8 +584,7 @@ class MapRun(Run[MapRunConfig]):
         prior_mean_activation_time_error = (
             forward_map.evaluate_forward(data.prior_mean) - true_activation_times
         )
-        is_observed = np.zeros(data.ground_truth.shape, dtype=bool)
-        is_observed[data.observed_vertex_indices] = True
+        is_observed = data.observed_mask
         metrics["activation_time_rmse_all"] = float(np.sqrt(np.mean(activation_time_error**2)))
         metrics["activation_time_rmse_observed"] = float(
             np.sqrt(np.mean(activation_time_error[is_observed] ** 2))

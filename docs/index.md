@@ -24,7 +24,7 @@ dependencies.
 
 ## Running studies
 
-The application layer (`runs/`, the `bcep-study` command, `scripts/postprocess/`) lets you run
+The application layer (`runs/`, the `bcep-study` command, `scripts/`) lets you run
 studies: you describe an experiment, for example a sweep of the prior parameters or a comparison of
 samplers, as a base configuration plus a sweep. The application executes it run by run, locally or
 as a SLURM job array, stores every result with its configuration and provenance, and summarizes the
@@ -37,7 +37,7 @@ study modules are written per experiment ({doc}`guide/runs-and-studies`).
 | --- | --- | --- |
 | `src/bayes_cep/` | The library: mesh handling, the model, MAP, Laplace and MCMC builders, statistics, prior calibration, preprocessing, plotting | {doc}`API reference <api/index>`, {doc}`method <method/model>` |
 | `runs/` | The application: one run type per step of the pipeline, the reference settings and the study command line | {doc}`guide/runs-and-studies` |
-| `scripts/postprocess/` | Summaries and plots of finished studies | {doc}`guide/runs-and-studies` |
+| `scripts/` | Summaries and plots of finished studies | {doc}`guide/runs-and-studies` |
 | `notebooks/` | Demonstrations of the pieces; they save nothing | {doc}`notebooks` |
 | `data/` | Raw and preprocessed patient meshes and fiber fields | {doc}`guide/data` |
 | `tests/` | A slim suite of the own mathematics and the wiring | `CLAUDE.md` |

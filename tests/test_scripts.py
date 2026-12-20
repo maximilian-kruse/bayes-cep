@@ -1,4 +1,4 @@
-"""The post-processing scripts of `scripts/postprocess/` on small fabricated studies."""
+"""The post-processing scripts of `scripts/` on small fabricated studies."""
 
 import argparse
 import json
@@ -12,8 +12,14 @@ from pystuds.directories import StudyDirectory
 
 from bayes_cep.mcmc.diagnostics import ChainMoments, pool_chain_moments
 from runs.run_types.map import MapErrors
+from runs.shared.posterior_summary import PosteriorSummary
 from runs.shared.preprocessed_data import PreprocessedData
-from runs.shared.study_summary import DATA_DIR_COLUMN, KAPPA_COLUMN, TAU_COLUMN
+from runs.shared.study_summary import (
+    DATA_DIR_COLUMN,
+    KAPPA_COLUMN,
+    TAU_COLUMN,
+    name_selected_priors,
+)
 
 
 def _map_runs(rng: np.random.Generator) -> pd.DataFrame:
@@ -183,9 +189,9 @@ def test_the_map_study_writes_the_error_band_plot(
 
 
 def test_the_seed_spread_of_the_selected_priors_is_one_figure_per_metric(
-    map_best_priors_script: ModuleType, tmp_path: Path, rng: np.random.Generator
+    map_study_script: ModuleType, tmp_path: Path, rng: np.random.Generator
 ) -> None:
-    script = map_best_priors_script
+    script = map_study_script
     runs = _runs_of_two_priors_and_seeds(rng).assign(**{DATA_DIR_COLUMN: "d"})
     data = PreprocessedData(
         np.zeros(2), np.zeros(2), np.array([0]), np.array([0.0]), noise_variance=1e-3
@@ -202,14 +208,14 @@ def test_the_seed_spread_of_the_selected_priors_is_one_figure_per_metric(
 
 
 def test_the_selected_priors_are_the_center_and_the_corners_of_the_grid(
-    map_best_priors_script: ModuleType,
+    map_study_script: ModuleType,
 ) -> None:
     grid = pd.DataFrame(
         [(kappa, tau) for kappa in (0.1, 0.2, 0.4) for tau in (1.0, 2.0, 4.0)],
         columns=[KAPPA_COLUMN, TAU_COLUMN],
     )
 
-    names = map_best_priors_script.name_selected_priors(grid, [(0.1, 2.0)])
+    names = name_selected_priors(grid, [(0.1, 2.0)])
 
     assert list(names)[0] == (0.2, 2.0)
     assert set(names) == {(0.2, 2.0), (0.1, 1.0), (0.1, 4.0), (0.4, 1.0), (0.4, 4.0), (0.1, 2.0)}
@@ -217,34 +223,34 @@ def test_the_selected_priors_are_the_center_and_the_corners_of_the_grid(
     assert "Center" not in names[(0.1, 2.0)]  # an extra prior has no role
 
 
-def test_the_whole_grid_must_be_cross_validated(map_best_priors_script: ModuleType) -> None:
+def test_the_whole_grid_must_be_cross_validated(map_study_script: ModuleType) -> None:
     grid = pd.DataFrame(
         [(kappa, tau) for kappa in (0.1, 0.2) for tau in (1.0, 2.0)],
         columns=[KAPPA_COLUMN, TAU_COLUMN],
     ).assign(**{DATA_DIR_COLUMN: "dir"})
-    data_set = map_best_priors_script.DataSet("data", "dir", None, grid)
+    data_set = map_study_script.DataSet("data", "dir", None, grid)
 
-    map_best_priors_script._check_grid_is_cross_validated([data_set], grid)
+    map_study_script._check_grid_is_cross_validated([data_set], grid)
     with pytest.raises(SystemExit, match="whole grid"):
-        map_best_priors_script._check_grid_is_cross_validated([data_set], grid.iloc[1:])
+        map_study_script._check_grid_is_cross_validated([data_set], grid.iloc[1:])
 
 
 def test_a_prior_with_several_roles_is_named_once_with_all_of_them(
-    map_best_priors_script: ModuleType, rng: np.random.Generator
+    map_study_script: ModuleType, rng: np.random.Generator
 ) -> None:
     runs = _runs_of_two_priors_and_seeds(rng)
 
-    names = map_best_priors_script.name_selected_priors(runs, [])
+    names = name_selected_priors(runs, [])
 
     # On a grid of two values per axis the center (the upper middle value) is also a corner
     assert set(names) == {(0.1, 1.0), (0.1, 2.0), (0.2, 1.0), (0.2, 2.0)}
     assert names[(0.2, 2.0)].startswith("Center = High")
     with pytest.raises(SystemExit, match="no run"):
-        map_best_priors_script.name_selected_priors(runs, [(0.9, 9.0)])
+        name_selected_priors(runs, [(0.9, 9.0)])
 
 
 def test_the_errors_of_the_seeds_are_pooled_and_split_into_observed_and_unobserved(
-    map_best_priors_script: ModuleType, tmp_path: Path
+    map_study_script: ModuleType, tmp_path: Path
 ) -> None:
     study = StudyDirectory(tmp_path)
     # Two runs on a mesh of four vertices, of which the second and the fourth are observed; the
@@ -258,8 +264,8 @@ def test_the_errors_of_the_seeds_are_pooled_and_split_into_observed_and_unobserv
         ).save(study.run_directory(run_id).path / "results")
     observed = np.array([1, 3])
 
-    pooled = map_best_priors_script.pool_errors(study, ["a", "b"], observed)
-    prior_mean = map_best_priors_script.read_prior_mean_errors(study, "a", observed)
+    pooled = map_study_script.pool_errors(study, ["a", "b"], observed)
+    prior_mean = map_study_script.read_prior_mean_errors(study, "a", observed)
 
     np.testing.assert_allclose(pooled.axial_error_degrees, [30, 0, 45, 30, 0, 45], atol=1e-4)
     np.testing.assert_array_equal(pooled.observed_activation_time_error, [2.0, 4.0, 12.0, 14.0])
@@ -268,13 +274,13 @@ def test_the_errors_of_the_seeds_are_pooled_and_split_into_observed_and_unobserv
     np.testing.assert_array_equal(prior_mean.observed_activation_time_error, [6.0, 8.0])
     np.testing.assert_array_equal(prior_mean.unobserved_activation_time_error, [5.0, 7.0])
     with pytest.raises(SystemExit, match="Run the study again"):
-        map_best_priors_script.pool_errors(study, ["missing"], observed)
+        map_study_script.pool_errors(study, ["missing"], observed)
 
 
 def test_the_best_prior_by_the_held_out_score_is_chosen_among_the_priors_of_the_study(
-    map_best_priors_script: ModuleType, rng: np.random.Generator
+    map_study_script: ModuleType, rng: np.random.Generator
 ) -> None:
-    script = map_best_priors_script
+    script = map_study_script
     runs = _runs_of_two_priors_and_seeds(rng).assign(**{DATA_DIR_COLUMN: "d"})
     data = PreprocessedData(
         np.zeros(2), np.zeros(2), np.array([0]), np.array([0.0]), noise_variance=1e-3
@@ -296,9 +302,9 @@ def test_the_best_prior_by_the_held_out_score_is_chosen_among_the_priors_of_the_
 
 
 def test_the_violins_of_the_best_priors_show_the_prior_mean_next_to_each(
-    map_best_priors_script: ModuleType, tmp_path: Path, rng: np.random.Generator
+    map_study_script: ModuleType, tmp_path: Path, rng: np.random.Generator
 ) -> None:
-    script = map_best_priors_script
+    script = map_study_script
     study = StudyDirectory(tmp_path / "study")
     num_vertices, num_used = 40, 30
     data = PreprocessedData(
@@ -327,4 +333,49 @@ def test_the_violins_of_the_best_priors_show_the_prior_mean_next_to_each(
         "violins_first.pdf",
         "noise_models_error_violins.pdf",
         "noise_models_error_error_cdf.pdf",
+    }
+
+
+def test_the_laplace_study_writes_the_heatmaps_and_calibration_curves(
+    laplace_study_script: ModuleType, tmp_path: Path, rng: np.random.Generator
+) -> None:
+    script = laplace_study_script
+    study = StudyDirectory(tmp_path / "study")
+    num_vertices = 50
+    data = PreprocessedData(
+        np.zeros(num_vertices),
+        np.zeros(num_vertices),
+        np.arange(0, num_vertices, 5),
+        np.zeros(10),
+        noise_variance=1e-3,
+    )
+    pairs = [(kappa, tau) for kappa in (0.1, 0.2) for tau in (1.0, 2.0)]
+    rows = []
+    for index, (kappa, tau) in enumerate(pairs):
+        run_id = f"run{index}"
+        PosteriorSummary(
+            axial_mean=0.1 * rng.normal(size=num_vertices),
+            axial_std=rng.uniform(0.05, 0.15, num_vertices),
+        ).save(study.run_directory(run_id).path / "results")
+        rows.append(
+            {
+                "run_id": run_id,
+                KAPPA_COLUMN: kappa,
+                TAU_COLUMN: tau,
+                **{column: 0.5 for column, _ in script.HEATMAP_METRICS},
+            }
+        )
+    data_sets = [script.DataSet(label, data, pd.DataFrame(rows)) for label in ("first", "second")]
+    selected = [name_selected_priors(data_set.runs, []) for data_set in data_sets]
+
+    script._plot_heatmaps(data_sets[0], tmp_path)
+    script._plot_calibration_curves(study, data_sets, selected, tmp_path)
+    script._plot_std_violins(study, data_sets[0], selected[0], tmp_path)
+    script._plot_std_violins_of_noise_models(study, data_sets, tmp_path)
+
+    assert {path.name for path in tmp_path.glob("*.pdf")} == {
+        "heatmaps_first.pdf",
+        "calibration_curves.pdf",
+        "std_violins_first.pdf",
+        "std_violins_noise_models.pdf",
     }

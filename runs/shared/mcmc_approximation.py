@@ -21,7 +21,11 @@ from pystuds.run import Metrics, StepReporter
 
 from bayes_cep.mcmc.measures import LowRankGaussianMeasure
 from bayes_cep.model.prior_view import PriorGaussianView
-from runs.run_types.laplace import LaplaceEigenproblemSettings, LaplaceResults
+from runs.shared.laplace_eigenpairs import (
+    EIGENVALUES_FILE_NAME,
+    EIGENVECTORS_FILE_NAME,
+    LaplaceEigenproblemSettings,
+)
 from runs.shared.records import describe_array
 
 
@@ -109,7 +113,8 @@ class StoredLaplaceApproximation:
         """The files the approximation is read from, for the hashes of the run metadata."""
         laplace_directory = resolve_path(self.laplace_path)
         return [
-            *(laplace_directory / LaplaceResults.FILE_NAMES[name] for name in _EIGENPAIR_FIELDS),
+            laplace_directory / EIGENVALUES_FILE_NAME,
+            laplace_directory / EIGENVECTORS_FILE_NAME,
             resolve_path(self.map_estimate_path),
         ]
 
@@ -130,8 +135,8 @@ class StoredLaplaceApproximation:
         logger.info(f"      {describe_array('MAP estimate [rad]', map_estimate)}")
         laplace_directory = resolve_path(self.laplace_path)
         with steps.step(f"Loading the Laplace approximation from {self.laplace_path}"):
-            eigenvalues = np.load(laplace_directory / LaplaceResults.FILE_NAMES["eigenvalues"])
-            eigenvectors = np.load(laplace_directory / LaplaceResults.FILE_NAMES["eigenvectors"])
+            eigenvalues = np.load(laplace_directory / EIGENVALUES_FILE_NAME)
+            eigenvectors = np.load(laplace_directory / EIGENVECTORS_FILE_NAME)
         num_vertices = prior.mean_vector.shape[0]
         if eigenvectors.shape[0] != num_vertices or map_estimate.shape != (num_vertices,):
             raise ValueError(
@@ -150,9 +155,6 @@ class StoredLaplaceApproximation:
         return ApproximationBuild(
             measure=LowRankGaussianMeasure(gaussian), eigenvalues=eigenvalues, metrics={}
         )
-
-
-_EIGENPAIR_FIELDS = ("eigenvalues", "eigenvectors")
 
 
 # ==================================================================================================

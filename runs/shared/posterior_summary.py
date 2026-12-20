@@ -7,6 +7,7 @@ Classes:
     PosteriorSummary: The axial mean and standard deviation per vertex.
 
 Functions:
+    compute_calibration_metrics: Coverage of the truth by the posterior standard deviation.
     plot_axial_posterior_summary: Plot the mean next to the ground truth and the standard deviation.
 """
 
@@ -19,7 +20,14 @@ import numpy as np
 import pyvista as pv
 from numpy.typing import NDArray
 
+from bayes_cep.statistics.axial_statistics import compute_axial_data_diff
+from bayes_cep.statistics.posterior_calibration import (
+    COVERAGE_MULTIPLES,
+    compute_coverage,
+    compute_standardized_axial_error,
+)
 from bayes_cep.visualization.mesh_plots import FieldPanel, build_axial_angle_panel, plot_fields
+from runs.shared.preprocessed_data import build_observed_mask
 from runs.shared.records import ArrayRecord
 
 
@@ -43,6 +51,56 @@ class PosteriorSummary(ArrayRecord):
 
     axial_mean: NDArray[np.float64]
     axial_std: NDArray[np.float64]
+
+
+def split_at_observed_vertices(
+    values: NDArray[np.float64], observed_vertex_indices: NDArray[np.integer]
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """The values of a field at the observed and at the unobserved vertices.
+
+    Args:
+        values (np.ndarray): One value per vertex, shape `(num_vertices,)`.
+        observed_vertex_indices (np.ndarray): The vertices with an observation.
+
+    Returns:
+        tuple[np.ndarray, np.ndarray]: The values at the observed and at the other vertices.
+    """
+    is_observed = build_observed_mask(values.shape[0], observed_vertex_indices)
+    return values[is_observed], values[~is_observed]
+
+
+def compute_calibration_metrics(
+    summary: PosteriorSummary,
+    ground_truth: NDArray[np.float64],
+    observed_vertex_indices: NDArray[np.integer],
+) -> dict[str, float]:
+    r"""Coverage of the truth by the posterior standard deviation, as the metrics of a run.
+
+    The error is the axial difference of the posterior mean and the truth per vertex (see
+    [`compute_coverage`][bayes_cep.statistics.posterior_calibration.compute_coverage]). The keys
+    are `coverage_<k>sigma` for the multiples $k$ of `COVERAGE_MULTIPLES` over all vertices,
+    `coverage_<k>sigma_unobserved` over the vertices without an observation, and
+    `standardized_error_median` (about 0.67 for a calibrated Gaussian posterior).
+
+    Args:
+        summary (PosteriorSummary): The axial posterior mean and standard deviation.
+        ground_truth (np.ndarray): Ground-truth angle [rad] per vertex.
+        observed_vertex_indices (np.ndarray): The vertices with an observation.
+
+    Returns:
+        dict[str, float]: The metrics.
+    """
+    difference = compute_axial_data_diff(summary.axial_mean, ground_truth)
+    is_unobserved = ~build_observed_mask(difference.shape[0], observed_vertex_indices)
+    metrics: dict[str, float] = {}
+    for suffix, used in (("", slice(None)), ("_unobserved", is_unobserved)):
+        coverage = compute_coverage(difference[used], summary.axial_std[used])
+        for multiple, value in zip(COVERAGE_MULTIPLES, coverage, strict=True):
+            metrics[f"coverage_{multiple:g}sigma{suffix}"] = float(value)
+    metrics["standardized_error_median"] = float(
+        np.median(compute_standardized_axial_error(difference, summary.axial_std))
+    )
+    return metrics
 
 
 def plot_axial_posterior_summary(

@@ -15,7 +15,7 @@ patients, and writes into its `summary/` directory:
 The pair of the sum of all loss surfaces is printed: the choice for a patient that is not in the
 data. A patient is named by the directory of its mesh. Only runs in the state `done` are used.
 
-Usage: pixi run python scripts/postprocess/moment_fit_study.py STUDY_DIR
+Usage: pixi run python scripts/moment_fit_study.py STUDY_DIR
 """
 
 import argparse

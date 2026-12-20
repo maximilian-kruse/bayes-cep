@@ -17,7 +17,7 @@ SQUARE_MESH_SIDE = 5  # vertices per side of the mesh of the `square_mesh` fixtu
 SQUARE_MESH_CENTER_VERTEX = SQUARE_MESH_SIDE**2 // 2
 LONGITUDINAL_VELOCITY = 1.5
 TRANSVERSAL_VELOCITY = 1.0
-SCRIPTS_DIRECTORY = Path(__file__).resolve().parents[1] / "scripts" / "postprocess"
+SCRIPTS_DIRECTORY = Path(__file__).resolve().parents[1] / "scripts"
 
 
 def build_unit_square_mesh(num_points_per_side: int) -> pv.UnstructuredGrid:
@@ -69,7 +69,7 @@ def build_fiber_tensor(num_simplices: int) -> FiberTensor:
 
 
 def load_script(name: str) -> ModuleType:
-    """Execute a post-processing script of `scripts/postprocess/` as a module without running it."""
+    """Execute a post-processing script of `scripts/` as a module without running it."""
     spec = importlib.util.spec_from_file_location(name, SCRIPTS_DIRECTORY / f"{name}.py")
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)

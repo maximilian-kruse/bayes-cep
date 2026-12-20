@@ -42,7 +42,7 @@ The metrics of the comparison are those of the run (`acceptance_rate`, effective
 second, autocorrelation time), which makes the comparison between the plain and the preconditioned
 run fair only if the chains have the same length.
 
-Usage: pixi run python scripts/postprocess/mcmc_study.py [--samples] [--level 0.9] [--thinning 10]
+Usage: pixi run python scripts/mcmc_study.py [--samples] [--level 0.9] [--thinning 10]
            STUDY_DIR [STUDY_DIR ...]
 """
 

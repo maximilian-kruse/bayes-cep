@@ -44,6 +44,10 @@ from bayes_cep.model.prior_view import PriorGaussianView
 # do not depend on its settings.
 SAMPLE_STORE_NAME = "samples.zarr"
 
+# Column labels of the progress table of a chain.
+ACCEPTANCE_RATE_LABEL = "acceptance rate (running)"
+MEAN_LABEL = "mean"
+
 
 # ==================================================================================================
 @dataclass(frozen=True)
@@ -157,9 +161,9 @@ class SamplerWithOutputs:
 
     Attributes:
         sampler (Sampler): The sampler, writing to a `ZarrStorage` below the output directory.
-        outputs (tuple[MCMCOutput, ...]): The running mean acceptance rate, the mean over all
-            state components and its running mean, and, for each tracked component, its value and
-            running mean. Read the final values after the run.
+        outputs (tuple[MCMCOutput, ...]): The running acceptance rate, the mean over all state
+            components and, for each tracked component, its value and running mean. Read the
+            final values after the run.
     """
 
     sampler: Sampler
@@ -254,15 +258,23 @@ class MCMCBuilder:
         )
 
     def _build_outputs(self) -> tuple[MCMCOutput, ...]:
-        """Build the running acceptance rate, the mean over all state components and its running
-        mean, and, per tracked component, its value and running mean."""
+        """Build the running acceptance rate and the mean over all state components, and, per
+        tracked component, its value and running mean."""
         outputs = [
-            output.build(output.AcceptanceQoI(), output.RunningMeanStatistic()),
-            output.build(output.MeanQoI(), output.IdentityStatistic()),
-            output.build(output.MeanQoI(), output.RunningMeanStatistic()),
+            self._build_labeled_output(
+                output.AcceptanceQoI(), output.RunningMeanStatistic(), ACCEPTANCE_RATE_LABEL
+            ),
+            self._build_labeled_output(output.MeanQoI(), output.IdentityStatistic(), MEAN_LABEL),
         ]
         for index in self._settings.tracked_components:
             qoi = output.ComponentQoI(index)
             outputs.append(output.build(qoi, output.IdentityStatistic()))
             outputs.append(output.build(qoi, output.RunningMeanStatistic()))
         return tuple(outputs)
+
+    @staticmethod
+    def _build_labeled_output(
+        qoi: output.MCMCQoI, statistic: output.MCMCStatistic, label: str
+    ) -> MCMCOutput:
+        """An output with the column label `label` instead of the one derived from its parts."""
+        return MCMCOutput(qoi, statistic, label, f"<+{max(12, len(label))}.3e")

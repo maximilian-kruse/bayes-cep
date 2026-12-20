@@ -31,7 +31,7 @@ All runs in the state `done` are used, converged or not. Every study must sweep
 `problem.data_dir` (over the results directories of the preprocessing runs), `problem.prior.kappa`
 and `problem.prior.tau`. The best pairs found are printed.
 
-Usage: pixi run python scripts/postprocess/prior_selection_study.py MAP_STUDY_DIR
+Usage: pixi run python scripts/prior_selection_study.py MAP_STUDY_DIR
            [--laplace-study-dir DIR] [--cv-study-dir DIR] [--data-root DIR]
 
 The configurations of a study that ran on a cluster name directories there. `--data-root` is a

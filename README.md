@@ -50,7 +50,7 @@ pixi run bcep-study run <study_module.py>
 pixi run bcep-study collect <study_module.py>
 ```
 
-Post-processing scripts for finished studies are in `scripts/postprocess/`, demonstrations of the
+Post-processing scripts for finished studies are in `scripts/`, demonstrations of the
 library in `notebooks/`.
 
 ## Repository layout
@@ -59,7 +59,7 @@ library in `notebooks/`.
 | --- | --- |
 | `src/bayes_cep/` | The library |
 | `runs/` | Run types, reference settings and the study command line |
-| `scripts/postprocess/` | Summaries and plots of finished studies |
+| `scripts/` | Summaries and plots of finished studies |
 | `notebooks/` | Demonstrations; they save nothing |
 | `data/` | Raw and preprocessed patient data |
 | `tests/` | Slim test suite of our own logic and wiring |

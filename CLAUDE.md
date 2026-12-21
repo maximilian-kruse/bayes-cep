@@ -181,7 +181,7 @@ the id). A **study** is a fixed list of runs from a base config plus sweeps (`Ax
   writes all its files into the summary directory of the MAP study. Run them with
   `pixi run python scripts/<name>.py`.
 - Notebooks (`notebooks/`) are for demonstration. What they save (the MAP estimate, the Laplace
-  eigenpairs, the MCMC chain, the synthetic ground truth, the preprocessed meshes and fields, the UACs and the
+  eigenpairs, the MCMC chain, the moment fits, the synthetic ground truth, the preprocessed meshes and fields, the UACs and the
   transferred fibers) gets a record of its settings, input hashes and code
   state next to it (`bayes_cep.provenance`: `write_provenance`, `find_differences_to_provenance`),
   which is compared on loading; they save no other data: `map`, `laplace`,
@@ -191,7 +191,9 @@ the id). A **study** is a fixed list of runs from a base config plus sweeps (`Ax
   the `laplace` notebook loads that estimate, and can save the eigenpairs of its Laplace
   approximation (`SAVE_LAPLACE`) and reuse them (`LOAD_SAVED_LAPLACE`); the `mcmc` notebook reads
   the MAP estimate of a finished run and can save its chain (`SAVE_CHAIN`) and load it again
-  (`LOAD_SAVED_CHAIN`); `data_preprocessing` and `uac_transfer` load their saved
+  (`LOAD_SAVED_CHAIN`); the `prior_calibration` notebook can save the moment fits of the
+  patients (`SAVE_FITS`) and load them again (`LOAD_SAVED_FITS`); `data_preprocessing` and
+  `uac_transfer` load their saved
   results with `LOAD_SAVED_RESULT`. They import only
   from `bayes_cep`, never from `runs` (their parameters are spelled out). Do not execute them
   unasked. Build panels first and pass them to `plot_panels`; no long nested plot calls.

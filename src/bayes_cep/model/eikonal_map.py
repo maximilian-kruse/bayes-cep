@@ -17,7 +17,8 @@ from numpy.typing import NDArray
 
 from bayes_cep.mesh.interpolation import InterpolationStrategy
 from bayes_cep.mesh.topology import get_triangle_connectivity
-from bayes_cep.model.fiber_tensor import FiberTensor, FiberTensorSettings
+from bayes_cep.model.fiber_tensor import FiberTensorSettings
+from bayes_cep.model.parametrization import FiberParametrization
 
 
 # ==================================================================================================
@@ -99,14 +100,15 @@ class _DerivativeCache:
 
 # ==================================================================================================
 class EikonalParameterToSolutionMap(interfaces.ParameterToSolutionMap):
-    r"""Eikonal activation-time forward map $u = F(m)$ for a per-vertex fiber-angle parameter.
+    r"""Eikonal activation-time forward map $u = F(m)$ for a per-vertex fiber parameter.
 
     Wraps `eikonax`'s differentiable eikonal solver as an `ls_bayesian` `ParameterToSolutionMap`:
-    the parameter $m$ is a fiber-orientation angle per mesh vertex, interpolated to a per-simplex
-    anisotropic conductivity tensor via `FiberTensor` before each forward solve. Gradients are
-    computed via eikonax's discrete adjoint, Jacobian-vector products via the matching forward
-    triangular solve. Hessian-vector products of the map are not implemented (a Gauss-Newton
-    Hessian only needs the two first-order products).
+    the parameter $m$ holds `parametrization.num_components` values per mesh vertex (a fiber angle,
+    or the doubled-angle vector), interpolated to per-simplex values and turned into an anisotropic
+    conductivity tensor by the tensor field of the parametrization before each forward solve.
+    Gradients are computed via eikonax's discrete adjoint, Jacobian-vector products via the
+    matching forward triangular solve. Hessian-vector products of the map are not implemented (a
+    Gauss-Newton Hessian only needs the two first-order products).
     """
 
     def __init__(
@@ -115,6 +117,7 @@ class EikonalParameterToSolutionMap(interfaces.ParameterToSolutionMap):
         basis_vectors: np.ndarray[tuple[int, int, int], np.dtype[np.float64]],
         settings: EikonalSolverSettings,
         interpolation_strategy: InterpolationStrategy,
+        parametrization: FiberParametrization,
     ) -> None:
         r"""Build the eikonax solver/derivator and the vertex-to-simplex fiber tensor field.
 
@@ -127,14 +130,22 @@ class EikonalParameterToSolutionMap(interfaces.ParameterToSolutionMap):
             settings (EikonalSolverSettings): Forward solver and tensor field settings.
             interpolation_strategy (InterpolationStrategy): Strategy for interpolating the
                 vertex-based parameter onto simplices.
+            parametrization (FiberParametrization): What the parameter is; it supplies the tensor
+                field and the number of components. The prior of the posterior must come from the
+                same parametrization (`bayes_cep.model.builder.build_log_posterior` does this).
         """
+        self._parametrization = parametrization
+        self._num_vertices = pv_mesh.n_points
         vertices = pv_mesh.points
         # eikonax (jax, single precision) takes 32-bit indices; pyvista 0.49 gives 64-bit ones.
         simplices = get_triangle_connectivity(pv_mesh).astype(np.int32)
-        self._vertex_to_simplex_matrix = interpolation_strategy.assemble_matrix(vertices, simplices)
-        self._used_vertex_mask = self._find_used_vertices(self._vertex_to_simplex_matrix)
+        vertex_to_simplex_matrix = interpolation_strategy.assemble_matrix(vertices, simplices)
+        # The components are stacked, so every component is interpolated with the same matrix.
+        self._vertex_to_simplex_matrix = sp.kron(
+            sp.identity(parametrization.num_components), vertex_to_simplex_matrix, format="csr"
+        )
 
-        self._tensor_field = self._build_tensor_field(basis_vectors, settings)
+        self._tensor_field = self._build_tensor_field(basis_vectors, settings, parametrization)
         self._solver = self._build_solver(vertices, simplices, settings)
         self._derivator = derivator.PartialDerivator(self._solver)
         self._cache = _DerivativeCache()
@@ -143,6 +154,7 @@ class EikonalParameterToSolutionMap(interfaces.ParameterToSolutionMap):
     def _build_tensor_field(
         basis_vectors: np.ndarray[tuple[int, int, int], np.dtype[np.float64]],
         settings: EikonalSolverSettings,
+        parametrization: FiberParametrization,
     ) -> tensorfield.TensorField:
         """The per-simplex fiber tensor field with the same conduction velocities everywhere."""
         num_simplices = basis_vectors.shape[0]
@@ -152,11 +164,12 @@ class EikonalParameterToSolutionMap(interfaces.ParameterToSolutionMap):
             longitudinal_velocities=settings.longitudinal_velocity * np.ones(num_simplices),
             transversal_velocities=settings.transversal_velocity * np.ones(num_simplices),
         )
-        return tensorfield.TensorField(
-            num_simplices=num_simplices,
-            vector_to_simplices_map=tensorfield.LinearScalarMap(),
-            simplex_tensor=FiberTensor(fiber_tensor_settings),
-        )
+        return parametrization.build_tensor_field(fiber_tensor_settings)
+
+    @property
+    def parametrization(self) -> FiberParametrization:
+        """What the parameter vector of this map is."""
+        return self._parametrization
 
     @staticmethod
     def _build_solver(
@@ -183,32 +196,15 @@ class EikonalParameterToSolutionMap(interfaces.ParameterToSolutionMap):
             preprocessing.InitialSites(inds=(settings.initial_site_ind,), values=(0,)),
         )
 
-    @property
-    def used_vertex_mask(self) -> np.ndarray[tuple[int], np.dtype[np.bool_]]:
-        """Vertices that enter the forward model, shape `(num_vertices,)`; a copy.
-
-        The data misfit does not depend on the others, they are determined by the prior alone.
-        Statistics of an inference (errors, variances, effective sample sizes) are computed on
-        these vertices only.
-        """
-        return self._used_vertex_mask.copy()
-
-    @staticmethod
-    def _find_used_vertices(
-        vertex_to_simplex_matrix: sp.coo_array,
-    ) -> np.ndarray[tuple[int], np.dtype[np.bool_]]:
-        """Mark the vertices whose value enters at least one simplex.
-
-        The forward model depends on a vertex parameter only through the per-simplex values
-        $y = Mx$, so a vertex whose column of the interpolation matrix $M$ is zero never changes
-        the data misfit. With the nearest-neighbor strategy these are the vertices that are nearest
-        to the centroid of no triangle; with the linear strategy only vertices without a triangle.
-        """
-        return np.asarray(abs(vertex_to_simplex_matrix).sum(axis=0)).ravel() > 0.0
-
     @override
     def evaluate_forward(self, parameter_vector: NDArray[np.float64]) -> NDArray[np.float64]:
-        """Solve the eikonal equation for the activation-time field $u = F(m)$."""
+        """Solve the eikonal equation for the activation-time field $u = F(m)$.
+
+        Raises:
+            ValueError: If the parameter vector does not have `num_components * num_vertices`
+                entries.
+        """
+        self._parametrization.check_parameter_vector(parameter_vector, self._num_vertices)
         tensor_field_instance = self._tensor_field.assemble_field(
             self._vertex_to_simplex_matrix @ parameter_vector
         )
@@ -247,8 +243,8 @@ class EikonalParameterToSolutionMap(interfaces.ParameterToSolutionMap):
 
         Args:
             solution_vector (np.ndarray): Solution $u = F(m)$, shape `(num_vertices,)`.
-            parameter_vector (np.ndarray): Parameter $m$, shape `(num_vertices,)`.
-            direction_vector (np.ndarray): Direction $\hat m$, shape `(num_vertices,)`.
+            parameter_vector (np.ndarray): Parameter $m$, shape `(num_components * num_vertices,)`.
+            direction_vector (np.ndarray): Direction $\hat m$, same shape.
 
         Returns:
             np.ndarray: Jacobian-vector product, shape `(num_vertices,)`, float64.

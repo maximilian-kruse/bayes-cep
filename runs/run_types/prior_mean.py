@@ -7,6 +7,13 @@ the observations best. The run makes the observations from a field as the prepro
 (the eikonal forward solve, random vertices, Gaussian noise) and uses only them, never the ground
 truth, for the choice. The file it writes is read by a preprocessing run as `prior_mean_path`.
 
+Note:
+    This run is for the angle parametrization only. The seam it places exists only for a
+    real-valued angle. The doubled-angle vector has no branch, and the orientation of its prior mean
+    is not a free offset: it biases the posterior toward that orientation, with a strength set by
+    the `mean_length` of the parametrization. The observations are generated through the angle map,
+    which is the same for every parametrization.
+
 Classes:
     PriorMeanRunConfig: The field the observations are made from, and the candidates.
     PriorMeanCalibration: The constant prior mean and the candidates with their misfits.
@@ -28,6 +35,7 @@ from bayes_cep.mesh.interpolation import (
 )
 from bayes_cep.mesh.io import load_pyvista_mesh
 from bayes_cep.model.eikonal_map import EikonalParameterToSolutionMap, EikonalSolverSettings
+from bayes_cep.model.parametrization import AngleParametrization
 from bayes_cep.preprocessing.synthetic_observations import (
     ObservationSamplingSettings,
     generate_synthetic_observations,
@@ -44,7 +52,8 @@ MISFIT_PLOT_FILE_NAME = "candidate_misfits.pdf"
 class PriorMeanRunConfig(RunConfig):
     """The field the synthetic observations are made from, and the constants that are tried.
 
-    There are no defaults: the reference values are in `runs.shared.reference`. Use the
+    This calibration is for the angle parametrization only (see the module docstring). There are no
+    defaults: the reference values are in `runs.shared.reference`. Use the
     observation and eikonal settings of the preprocessing run that reads the result. Relative paths
     are relative to the project root.
 
@@ -168,7 +177,7 @@ class PriorMeanRun(Run[PriorMeanRunConfig]):
             )
         with steps.step("Generating synthetic observations"):
             forward_map = EikonalParameterToSolutionMap(
-                mesh, basis_vectors, config.eikonal, config.interpolation
+                mesh, basis_vectors, config.eikonal, config.interpolation, AngleParametrization()
             )
             observed_vertex_indices, observed_activation_times = generate_synthetic_observations(
                 forward_map, ground_truth, config.observations

@@ -232,10 +232,9 @@ class ViolinPanel:
     """One panel: a violin per category, the kernel density estimate of its values.
 
     With `second_values` the violin is split: the density of `values` is drawn on its left, that of
-    `second_values` on its right, e.g. the errors at observed and at unobserved vertices of one
-    prior. Inside each violin the median is a solid and the quartiles are dashed lines (named in the
-    legend). All violins
-    have the same largest width, so that their shapes, not their areas, are compared.
+    `second_values` on its right, e.g. the values of two settings of one category. Inside each
+    violin the median is a solid and the quartiles are dashed lines (named in the legend). All
+    violins have the same largest width, so that their shapes, not their areas, are compared.
 
     The density is estimated on the displayed axis: for `y_scale="log"` or `"symlog"` the values
     are transformed first, so that the violin shows the density as the eye reads it, not stretched

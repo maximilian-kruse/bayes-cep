@@ -12,7 +12,7 @@ from pystuds.directories import StudyDirectory
 
 from bayes_cep.mcmc.diagnostics import ChainMoments, pool_chain_moments
 from runs.run_types.map import MapErrors
-from runs.shared.posterior_summary import PosteriorSummary
+from runs.shared.posterior_summary import PosteriorSummary, SimplexGroundTruth
 from runs.shared.preprocessed_data import PreprocessedData
 from runs.shared.study_summary import (
     DATA_DIR_COLUMN,
@@ -68,9 +68,11 @@ def test_the_summary_of_a_pair_needs_a_finite_value_in_every_data_set(
 ) -> None:
     script = prior_selection_script
     runs = _map_runs(rng)
-    runs.loc[(runs[DATA_DIR_COLUMN] == "b") & (runs[KAPPA_COLUMN] == 0.1), "skill_score"] = np.nan
+    runs.loc[(runs[DATA_DIR_COLUMN] == "b") & (runs[KAPPA_COLUMN] == 0.1), script.SKILL_COLUMN] = (
+        np.nan
+    )
 
-    averaged = script._average_over_data_sets(runs, "skill_score")
+    averaged = script._average_over_data_sets(runs, script.SKILL_COLUMN)
 
     assert 0.1 not in set(averaged[KAPPA_COLUMN])
     assert len(averaged) == 6
@@ -78,7 +80,7 @@ def test_the_summary_of_a_pair_needs_a_finite_value_in_every_data_set(
 
 # ==================================================================================================
 def _fake_finished_chain(
-    script: ModuleType, run_dir: Path, chain: np.ndarray, burn_in: int, data_dir: Path
+    script: ModuleType, run_dir: Path, chain: np.ndarray, burn_in: int
 ) -> ChainMoments:
     """The files of a finished MCMC run that the pooling reads, from the moments of `chain`."""
     results = run_dir / "results"
@@ -90,13 +92,13 @@ def _fake_finished_chain(
     np.save(results / script.MEAN_FILE, mean)
     np.save(results / script.STD_FILE, std)
     np.save(results / script.ESS_FILE, effective)
+    SimplexGroundTruth(np.full(chain.shape[1], 0.3)).save(results)
     (run_dir / "status.json").write_text(json.dumps({"state": "done"}))
     (run_dir / "config.json").write_text(
         json.dumps(
             {
                 "diagnostics": {"burn_in": burn_in},
                 "num_samples": chain.shape[0],
-                "problem": {"data_dir": str(data_dir)},
             }
         )
     )
@@ -107,12 +109,9 @@ def test_the_pooled_files_are_those_of_pooling_the_recorded_moments(
     mcmc_study_script: ModuleType, tmp_path: Path, rng: np.random.Generator
 ) -> None:
     script = mcmc_study_script
-    data_dir = tmp_path / "data"
-    data_dir.mkdir()
-    np.save(data_dir / script.GROUND_TRUTH_FILE, np.full(6, 0.3))
     chains = [0.3 + 0.1 * rng.normal(size=(60, 6)) for _ in range(2)]
     moments = [
-        _fake_finished_chain(script, tmp_path / f"run{index}", chain, 10, data_dir)
+        _fake_finished_chain(script, tmp_path / f"run{index}", chain, 10)
         for index, chain in enumerate(chains)
     ]
     group = pd.DataFrame({"run_dir": [tmp_path / "run0", tmp_path / "run1"]})
@@ -249,32 +248,23 @@ def test_a_prior_with_several_roles_is_named_once_with_all_of_them(
         name_selected_priors(runs, [(0.9, 9.0)])
 
 
-def test_the_errors_of_the_seeds_are_pooled_and_split_into_observed_and_unobserved(
-    map_study_script: ModuleType, tmp_path: Path
-) -> None:
+def test_the_errors_of_the_seeds_are_pooled(map_study_script: ModuleType, tmp_path: Path) -> None:
     study = StudyDirectory(tmp_path)
-    # Two runs on a mesh of four vertices, of which the second and the fourth are observed; the
-    # axial error is at the three used vertices. The prior mean is the same in both runs.
+    # Two runs on a mesh of four vertices and three simplices
     for run_id, offset in (("a", 0.0), ("b", 10.0)):
         MapErrors(
             axial_error=np.radians([-30.0, 0.0, 45.0]).astype(np.float32),
             activation_time_error=np.array([1.0, 2.0, 3.0, 4.0], dtype=np.float32) + offset,
-            prior_mean_axial_error=np.radians([60.0, -80.0, 10.0]).astype(np.float32),
-            prior_mean_activation_time_error=np.array([5.0, 6.0, 7.0, 8.0], dtype=np.float32),
         ).save(study.run_directory(run_id).path / "results")
-    observed = np.array([1, 3])
 
-    pooled = map_study_script.pool_errors(study, ["a", "b"], observed)
-    prior_mean = map_study_script.read_prior_mean_errors(study, "a", observed)
+    pooled = map_study_script.pool_errors(study, ["a", "b"])
 
     np.testing.assert_allclose(pooled.axial_error_degrees, [30, 0, 45, 30, 0, 45], atol=1e-4)
-    np.testing.assert_array_equal(pooled.observed_activation_time_error, [2.0, 4.0, 12.0, 14.0])
-    np.testing.assert_array_equal(pooled.unobserved_activation_time_error, [1.0, 3.0, 11.0, 13.0])
-    np.testing.assert_allclose(prior_mean.axial_error_degrees, [60, 80, 10], atol=1e-4)
-    np.testing.assert_array_equal(prior_mean.observed_activation_time_error, [6.0, 8.0])
-    np.testing.assert_array_equal(prior_mean.unobserved_activation_time_error, [5.0, 7.0])
+    np.testing.assert_array_equal(
+        pooled.activation_time_error, [1.0, 2.0, 3.0, 4.0, 11.0, 12.0, 13.0, 14.0]
+    )
     with pytest.raises(SystemExit, match="Run the study again"):
-        map_study_script.pool_errors(study, ["missing"], observed)
+        map_study_script.pool_errors(study, ["missing"])
 
 
 def test_the_best_prior_by_the_held_out_score_is_chosen_among_the_priors_of_the_study(
@@ -301,12 +291,12 @@ def test_the_best_prior_by_the_held_out_score_is_chosen_among_the_priors_of_the_
     assert script._find_best_prior(data_set, script.HELDOUT_CRITERION, scores) == (0.2, 2.0)
 
 
-def test_the_violins_of_the_best_priors_show_the_prior_mean_next_to_each(
+def test_the_violins_of_the_best_priors_are_written(
     map_study_script: ModuleType, tmp_path: Path, rng: np.random.Generator
 ) -> None:
     script = map_study_script
     study = StudyDirectory(tmp_path / "study")
-    num_vertices, num_used = 40, 30
+    num_vertices, num_simplices = 40, 70
     data = PreprocessedData(
         np.zeros(num_vertices),
         np.zeros(num_vertices),
@@ -317,10 +307,8 @@ def test_the_violins_of_the_best_priors_show_the_prior_mean_next_to_each(
     runs = _runs_of_two_priors_and_seeds(rng).assign(**{DATA_DIR_COLUMN: "d"})
     for run_id in runs["run_id"]:
         MapErrors(
-            axial_error=rng.uniform(-1.5, 1.5, num_used).astype(np.float32),
+            axial_error=rng.uniform(-1.5, 1.5, num_simplices).astype(np.float32),
             activation_time_error=rng.normal(size=num_vertices).astype(np.float32),
-            prior_mean_axial_error=rng.uniform(-1.5, 1.5, num_used).astype(np.float32),
-            prior_mean_activation_time_error=rng.normal(size=num_vertices).astype(np.float32),
         ).save(study.run_directory(run_id).path / "results")
     data_sets = [script.DataSet(label, "d", data, runs) for label in ("first", "second")]
     best = [(0.1, 1.0), (0.2, 2.0)]
@@ -341,22 +329,17 @@ def test_the_laplace_study_writes_the_heatmaps_and_calibration_curves(
 ) -> None:
     script = laplace_study_script
     study = StudyDirectory(tmp_path / "study")
-    num_vertices = 50
-    data = PreprocessedData(
-        np.zeros(num_vertices),
-        np.zeros(num_vertices),
-        np.arange(0, num_vertices, 5),
-        np.zeros(10),
-        noise_variance=1e-3,
-    )
+    num_simplices = 50
     pairs = [(kappa, tau) for kappa in (0.1, 0.2) for tau in (1.0, 2.0)]
     rows = []
     for index, (kappa, tau) in enumerate(pairs):
         run_id = f"run{index}"
+        results = study.run_directory(run_id).path / "results"
         PosteriorSummary(
-            axial_mean=0.1 * rng.normal(size=num_vertices),
-            axial_std=rng.uniform(0.05, 0.15, num_vertices),
-        ).save(study.run_directory(run_id).path / "results")
+            axial_mean=0.1 * rng.normal(size=num_simplices),
+            axial_std=rng.uniform(0.05, 0.15, num_simplices),
+        ).save(results)
+        SimplexGroundTruth(np.zeros(num_simplices)).save(results)
         rows.append(
             {
                 "run_id": run_id,
@@ -365,7 +348,7 @@ def test_the_laplace_study_writes_the_heatmaps_and_calibration_curves(
                 **{column: 0.5 for column, _ in script.HEATMAP_METRICS},
             }
         )
-    data_sets = [script.DataSet(label, data, pd.DataFrame(rows)) for label in ("first", "second")]
+    data_sets = [script.DataSet(label, pd.DataFrame(rows)) for label in ("first", "second")]
     selected = [name_selected_priors(data_set.runs, []) for data_set in data_sets]
 
     script._plot_heatmaps(data_sets[0], tmp_path)

@@ -69,8 +69,8 @@ class LaplaceEigenproblemSettings:
 
         Args:
             log_posterior (LogPosterior): The posterior.
-            map_estimate (np.ndarray): The point the approximation is centered at, one angle [rad]
-                per vertex.
+            map_estimate (np.ndarray): The point the approximation is centered at, a parameter
+                vector.
             steps (StepReporter): Reporter of the run, for the numbered progress steps.
             logger (logging.Logger): Logger of the run.
 

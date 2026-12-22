@@ -9,14 +9,28 @@ from types import ModuleType
 
 import numpy as np
 import pyvista as pv
+from ls_bayesian.lowrank.eigensolvers import (
+    RandomizedDoublePassSettings,
+    RandomizedDoublePassSolver,
+)
+from ls_bayesian.posterior.posterior import LogPosterior
 from numpy.typing import NDArray
 
-from bayes_cep.model.fiber_tensor import FiberTensor, FiberTensorSettings
+from bayes_cep.laplace.builder import LaplaceApproximation, LaplaceBuilder, LaplaceSettings
+from bayes_cep.model.fiber_tensor import (
+    AngleProjectorRule,
+    DoubledAngleProjectorRule,
+    FiberTensor,
+    FiberTensorSettings,
+)
+from bayes_cep.model.parametrization import AngleParametrization, FiberParametrization
 
 SQUARE_MESH_SIDE = 5  # vertices per side of the mesh of the `square_mesh` fixture
 SQUARE_MESH_CENTER_VERTEX = SQUARE_MESH_SIDE**2 // 2
 LONGITUDINAL_VELOCITY = 1.5
 TRANSVERSAL_VELOCITY = 1.0
+LAPLACE_NUM_EIGENVALUES = 6
+DOUBLED_ANGLE_SMOOTHING_LENGTH = 0.1
 SCRIPTS_DIRECTORY = Path(__file__).resolve().parents[1] / "scripts"
 
 
@@ -55,17 +69,47 @@ def build_flat_basis_vectors(num_simplices: int) -> NDArray[np.float64]:
     return basis
 
 
+def build_fiber_tensor_settings(num_simplices: int) -> FiberTensorSettings:
+    """The tensor settings of a mesh in the plane z = 0 with the velocities of this module."""
+    basis = build_flat_basis_vectors(num_simplices)
+    return FiberTensorSettings(
+        basis_vectors_one=basis[..., 0],
+        basis_vectors_two=basis[..., 1],
+        longitudinal_velocities=np.full(num_simplices, LONGITUDINAL_VELOCITY),
+        transversal_velocities=np.full(num_simplices, TRANSVERSAL_VELOCITY),
+    )
+
+
 def build_fiber_tensor(num_simplices: int) -> FiberTensor:
     """The fiber tensor of a mesh in the plane z = 0 with the velocities of this module."""
-    basis = build_flat_basis_vectors(num_simplices)
+    return FiberTensor(build_fiber_tensor_settings(num_simplices), AngleProjectorRule())
+
+
+def build_doubled_angle_tensor(
+    num_simplices: int, smoothing_length: float = DOUBLED_ANGLE_SMOOTHING_LENGTH
+) -> FiberTensor:
+    """The doubled-angle tensor of the same mesh and velocities as `build_fiber_tensor`."""
     return FiberTensor(
-        FiberTensorSettings(
-            basis_vectors_one=basis[..., 0],
-            basis_vectors_two=basis[..., 1],
-            longitudinal_velocities=np.full(num_simplices, LONGITUDINAL_VELOCITY),
-            transversal_velocities=np.full(num_simplices, TRANSVERSAL_VELOCITY),
-        )
+        build_fiber_tensor_settings(num_simplices), DoubledAngleProjectorRule(smoothing_length)
     )
+
+
+def draw_smooth_parameter(
+    parametrization: FiberParametrization, num_vertices: int, rng: np.random.Generator
+) -> NDArray[np.float64]:
+    """A random parameter vector at which the forward map is differentiable.
+
+    The angles are uniform in `[0.2, 1.0]`. For the doubled-angle vector, the vertex pairs have a
+    radius in `[1, 1.4]` and the doubled angles of those angles, so they lie in a sector of
+    opening below a half turn: a convex combination of them (the interpolation to a simplex) has a
+    norm of at least `cos(0.8)`, far from the origin where the normalization is singular, so the
+    finite differences of the tests (step `1e-2`) stay in the smooth part.
+    """
+    angle = rng.uniform(0.2, 1.0, num_vertices)
+    if isinstance(parametrization, AngleParametrization):
+        return angle
+    radius = rng.uniform(1.0, 1.4, num_vertices)
+    return np.concatenate([radius * np.cos(2 * angle), radius * np.sin(2 * angle)])
 
 
 def load_script(name: str) -> ModuleType:
@@ -75,3 +119,21 @@ def load_script(name: str) -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def build_laplace_settings(minimum_eigenvalue: float = 1e-6) -> LaplaceSettings:
+    """The randomized double-pass eigensolver of the runs, with a rank for the small mesh."""
+    return LaplaceSettings(
+        eigensolver=RandomizedDoublePassSolver(
+            RandomizedDoublePassSettings(oversampling=5, seed=0)
+        ),
+        num_eigenvalues=LAPLACE_NUM_EIGENVALUES,
+        minimum_eigenvalue=minimum_eigenvalue,
+    )
+
+
+def build_laplace_approximation(
+    log_posterior: LogPosterior, estimate: NDArray[np.float64]
+) -> LaplaceApproximation:
+    """The Laplace approximation of `log_posterior` at `estimate`."""
+    return LaplaceBuilder(build_laplace_settings(), log_posterior).build(estimate)

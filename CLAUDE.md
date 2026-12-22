@@ -34,18 +34,24 @@ change → run checks → review diff.
 
 ## Architecture
 One `ls_bayesian` `LogPosterior` is built by supplying its three interfaces (`Likelihood`,
-`ParameterToSolutionMap`, `GaussianPrior`). The parameter $m$ is a fiber angle per mesh vertex.
+`ParameterToSolutionMap`, `GaussianPrior`). The parameter $m$ holds per mesh vertex a fiber angle
+or the doubled-angle vector, as set by the `FiberParametrization`.
 
 - `mesh/`: `io.py` (pyvista → dolfinx, same vertex order, triangles only), `topology.py` (the one
   place that reads triangles), `geodesic.py`, `interpolation.py` (vertex→simplex matrix; the
   strategy is always passed explicitly).
 - `model/`: `PriorParameters`, `FiberAnglePrior` (adapter of an `ls_bayesian` `SPDEPrior`),
-  `FiberTensor`, `EikonalParameterToSolutionMap` (forward, discrete adjoint, forward triangular
-  solve for Jacobian-vector products; no Hessian-vector products), `GaussianLogLikelihood`,
-  `build_log_posterior`. `_DerivativeCache` is a 3-entry LRU on exactly equal parameter vectors
-  (no tolerance). `FiberTensor` and eikonax run in single precision, the posterior in double.
+  `FiberVectorPrior` (two independent angle priors), `FiberTensor` (metric tensor from a
+  `FiberProjectorRule`: the angle, or the doubled-angle vector, smoothly normalized to length one, `smoothing_length` ε),
+  `FiberParametrization` (strategy: `AngleParametrization`, `DoubledAngleVectorParametrization`;
+  tensor field, prior and angle readout of one parameter vector, required by `PosteriorSettings`
+  and the forward map), `EikonalParameterToSolutionMap` (forward, discrete adjoint, forward
+  triangular solve for Jacobian-vector products; no Hessian-vector products),
+  `GaussianLogLikelihood`, `build_log_posterior`. `_DerivativeCache` is a 3-entry LRU on exactly
+  equal parameter vectors (no tolerance). `FiberTensor` and eikonax run in single precision, the
+  posterior in double.
 - `laplace/`: `LaplaceBuilder(settings, log_posterior).build(map_estimate)` gives a low-rank
-  Laplace approximation from Gauss-Newton products and `model/prior_view.PriorGaussianView`.
+  Laplace approximation from Gauss-Newton products and `model.prior.PriorGaussianView`.
 - `mcmc/`: `diagnostics.py` (ESS, autocorrelation, pooling of chains on the sine deviation of the
   axial angle) and `MCMCBuilder` for pCN, MALA, HMC (the type of the settings selects the
   algorithm). An optional Gaussian `approximation` (e.g. Laplace) is the pCN proposal and the
@@ -66,6 +72,11 @@ One `ls_bayesian` `LogPosterior` is built by supplying its three interfaces (`Li
   figure for `path=None`. `plot_style.PlotStyle` holds colors and sizes (panels have none of their
   own). `plot_labels` defines the labels once, in the notation of the documentation (a quantity
   with a symbol is labeled by it). `mesh_plots` renders fields on the mesh with `pyvista`.
+- Resolution: the parameter lives on vertices, everything compared with the ground truth on the
+  simplices. `model.parametrization.compute_simplex_fiber_angles` interpolates the parameter and
+  reads the angles there; error metrics, posterior summaries (axial mean/std), calibration and chain
+  diagnostics are per simplex (`SimplexGroundTruth` stores the truth in the results), with no
+  observed/unobserved split. Only activation-time errors are per vertex.
 - Settings in `src/` carry no defaults for scientific parameters; the reference values are in
   `runs/shared/reference.py`.
 
@@ -95,7 +106,8 @@ SLURM job array.
     `StoredLaplaceApproximation` (`shared/mcmc_approximation.py`); the algorithm is the type of
     `sampler`. It streams the chain diagnostics and keeps the chains of the worst components.
   - `moment_fit.py` scores a kappa/tau grid against one patient's field (a study sweeps the
-    patients); `prior_mean.py` chooses the constant prior mean that fits synthetic observations.
+    patients); `prior_mean.py` chooses the constant prior mean that fits synthetic observations
+    (angle parametrization only).
 - Result, plot and log file names are defined once per run (an `ArrayRecord` or module constants)
   and used by `outputs`, `_execute` and `report`; never repeat one as a string literal.
 - A study module defines `STUDY` (a `StudySetup`) and is executed from its file, not imported;

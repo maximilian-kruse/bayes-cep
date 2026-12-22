@@ -14,7 +14,7 @@ Constants:
     LOSS_AT_ITERATE, GRADIENT_NORM_AT_ITERATE: The loss and the Cameron-Martin norm of its gradient
         at the iterate of the optimizer.
     LOSS_REDUCTION: The reduction of the loss from the initial guess to the end of an optimization.
-    MAP_ESTIMATE, PRIOR_MEAN: The estimate and the prior mean.
+    MAP_ESTIMATE: The MAP estimate.
     ABSOLUTE_AXIAL_ERROR: The absolute axial error in degrees.
     STANDARDIZED_ABSOLUTE_ERROR, AXIAL_STANDARD_DEVIATION: The absolute axial error in units of the
         posterior standard deviation $s$, and that standard deviation in degrees.
@@ -40,7 +40,6 @@ LOSS_AT_ITERATE = r"$J(\alpha_k)$"
 GRADIENT_NORM_AT_ITERATE = r"$\|g(\alpha_k)\|_{\mathrm{CM}}$"
 LOSS_REDUCTION = r"$1 - J_{\mathrm{final}} / J_{\mathrm{initial}}$"
 MAP_ESTIMATE = r"$\alpha_{\mathrm{MAP}}$"
-PRIOR_MEAN = r"$\bar{\alpha}$"
 ABSOLUTE_AXIAL_ERROR = r"$|\Delta\alpha|$ [deg]"
 ACTIVATION_TIME_ERROR = r"$t - t_{\mathrm{true}}$"
 EIGENVALUE = r"$\lambda$"

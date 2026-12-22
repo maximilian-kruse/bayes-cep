@@ -41,6 +41,7 @@ from scipy.spatial import cKDTree
 from bayes_cep.mcmc.builder import MalaSettings, PcnSettings, ZarrStorageSettings
 from bayes_cep.mesh.interpolation import NearestNeighborInterpolationStrategy
 from bayes_cep.model.eikonal_map import EikonalSolverSettings
+from bayes_cep.model.parametrization import AngleParametrization
 from bayes_cep.model.prior import PriorParameters
 from bayes_cep.optimization.initial_guess import FileInitialGuess, PriorMeanInitialGuess
 from bayes_cep.optimization.strategies import CMLBFGSStrategy
@@ -241,6 +242,7 @@ def reference_inference_problem(
         prior=reference_prior_parameters(),
         eikonal=reference_eikonal_settings(fine_mesh_path, mesh_path),
         interpolation=NearestNeighborInterpolationStrategy(),
+        parametrization=AngleParametrization(),
     )
 
 

@@ -18,14 +18,22 @@ for both.
   ({mod}`bayes_cep.mcmc.diagnostics`).
 - Smoothing averages $z$, not the angle ({mod}`bayes_cep.preprocessing.axial_smoothing`).
 
-The *prior* and the *posterior* are Gaussians on real-valued angles; only the summaries are axial.
+The *prior* is a Gaussian on the parameter of the fiber field (the real-valued angle, or the
+components of the doubled-angle vector, see {doc}`model`); only the summaries are axial, computed on
+the fiber angles read from the parameter.
 
 ## Vertices and simplices
 
 The parameter is a field on the vertices, the forward model works on the triangles. The
-interpolation matrix has shape `(num_simplices, num_vertices)`. Error metrics of an estimate are
-computed per simplex; the posterior summaries of the Laplace and MCMC runs are per vertex. Mixing
-the two silently is a bug that no shape check catches when the counts are close.
+interpolation matrix has shape `(num_simplices, num_vertices)`. Everything that
+is compared with the ground truth lives on the simplices: the error metrics of an estimate, the
+posterior summaries (axial mean and standard deviation), the calibration and the diagnostics of
+the chain. A parameter is interpolated to the simplices first and read as angles there
+(`compute_simplex_fiber_angles`), so for the doubled-angle vector the angle of a simplex is that of
+the interpolated vector; the ground truth is read the same way. There is no distinction between
+observed and unobserved vertices in any metric. Only the activation-time errors are per vertex,
+because the arrival times are. Mixing the two resolutions silently is a bug that no shape check
+catches when the counts are close.
 
 One vertex order is assumed everywhere: that of the pyvista mesh. The conversion to dolfinx
 reorders the geometry, but keeps the input index of every vertex

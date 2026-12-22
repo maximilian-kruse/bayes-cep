@@ -2,7 +2,7 @@
 
 **Non-parametric Bayesian inference of myocardial fiber orientations from electrical activation data**
 
-bayes-cep infers the fiber orientation of the heart, one angle per vertex of a surface mesh, from
+bayes-cep infers the fiber orientation of the heart on the vertices of a surface mesh, from
 sparse and noisy activation times. The forward model is the eikonal equation, solved and
 differentiated by [eikonax](https://github.com/maximilian-kruse/eikonax); the prior is a Gaussian
 random field defined by a stochastic PDE and the inference toolbox is

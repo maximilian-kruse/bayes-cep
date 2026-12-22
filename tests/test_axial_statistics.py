@@ -3,6 +3,7 @@
 import numpy as np
 
 from bayes_cep.statistics.axial_error_metrics import (
+    compute_absolute_axial_error_degrees,
     compute_axial_error_metrics,
     compute_empirical_cdf,
     compute_skill_score,
@@ -60,3 +61,13 @@ def test_error_metrics_of_a_perfect_field_and_of_a_perpendicular_one() -> None:
     assert perfect["axial_concentration"] == 1.0
     assert perpendicular["error_max_deg"] == 90.0
     assert perpendicular["axial_concentration"] == -1.0
+
+
+def test_the_absolute_axial_error_is_in_degrees_and_stays_within_its_bounds() -> None:
+    # A single-precision difference can exceed pi/2 by rounding: the clip removes only that
+    difference = np.array([-np.pi / 2 - 1e-6, -0.5 * np.pi / 2, 0.0, np.pi / 2], dtype=np.float32)
+
+    error = compute_absolute_axial_error_degrees(difference)
+
+    assert error.dtype == np.float64
+    np.testing.assert_allclose(error, [90.0, 45.0, 0.0, 90.0], atol=1e-5)

@@ -8,22 +8,22 @@ data sets of the study are the preprocessing runs, one per noise model (named li
 the standard deviation $s$ its axial standard deviation, both compared with the ground truth.
 
 - `heatmaps_<data>.pdf`: over kappa and tau, one panel per metric the Laplace run reports: the
-  coverage of the truth by one and two standard deviations (over all vertices and over those
-  without an observation), the median of the absolute error in units of the standard deviation
-  and the mean standard deviation. A calibrated Gaussian posterior covers 68.3 % and 95.4 %, and
-  has the median 0.67; less coverage means that the posterior is overconfident.
+  coverage of the truth by one and two standard deviations (over all simplices), the median of the
+  absolute error in units of the standard deviation and the mean standard deviation. A calibrated
+  Gaussian posterior covers 68.3 % and 95.4 %, and has the median 0.67; less coverage means that
+  the posterior is overconfident.
 - `calibration_curves.pdf`: one panel per data set, the observed coverage against the nominal
   level of a Gaussian for the center and the four corners of the grid of the prior parameters
   (independent of the results) and the priors given by `--prior`. A calibrated posterior is on the
   diagonal, an overconfident one below it.
-- `std_violins_<data>.pdf`: the distribution of the axial standard deviation over the vertices
-  with and without an observation, for the same selected priors.
+- `std_violins_<data>.pdf`: the distribution of the axial standard deviation over the simplices,
+  for the same selected priors.
 - `std_violins_noise_models.pdf`: the same for the center prior, one violin per data set (noise
   model).
 - `fields_<data>.pdf`: the ground truth, the posterior mean, the standard deviation and the
   absolute error in units of the standard deviation on the mesh, for the center prior of the grid.
 
-Only runs in the state `done` are used; the vertices of one field are strongly correlated, so a
+Only runs in the state `done` are used; the simplices of one field are strongly correlated, so a
 coverage is the calibration of one realization, not of many independent ones.
 
 Usage: pixi run python scripts/laplace_study.py STUDY_DIR [--prior KAPPA:TAU ...]
@@ -55,8 +55,7 @@ from bayes_cep.visualization.line_plots import Line, LinePanel
 from bayes_cep.visualization.mesh_plots import FieldPanel, build_axial_angle_panel, plot_fields
 from bayes_cep.visualization.panel_plots import plot_panels
 from runs.run_types.laplace import LaplaceRunConfig
-from runs.shared.posterior_summary import PosteriorSummary, split_at_observed_vertices
-from runs.shared.preprocessed_data import PreprocessedData
+from runs.shared.posterior_summary import PosteriorSummary, SimplexGroundTruth
 from runs.shared.project import PROJECT
 from runs.shared.study_summary import (
     DATA_DIR_COLUMN,
@@ -65,7 +64,6 @@ from runs.shared.study_summary import (
     Prior,
     find_grid_center,
     label_data_set,
-    locate_data_dir,
     name_selected_priors,
     pivot_over_prior_grid,
     read_done_runs,
@@ -82,8 +80,6 @@ HEATMAP_METRICS = (
     ("coverage_1sigma", "Coverage of 1 $s$"),
     ("coverage_2sigma", "Coverage of 2 $s$"),
     ("standardized_error_median", f"Median {plot_labels.STANDARDIZED_ABSOLUTE_ERROR}"),
-    ("coverage_1sigma_unobserved", "Coverage of 1 $s$, unobserved"),
-    ("coverage_2sigma_unobserved", "Coverage of 2 $s$, unobserved"),
     ("axial_std_mean_deg", f"Mean {plot_labels.AXIAL_STANDARD_DEVIATION}"),
 )
 
@@ -94,12 +90,10 @@ class DataSet:
 
     Attributes:
         label (str): Name of the data set.
-        data (PreprocessedData): The preprocessed data, with the ground truth.
         runs (pd.DataFrame): The runs of the data set, one per prior.
     """
 
     label: str
-    data: PreprocessedData
     runs: pd.DataFrame
 
 
@@ -117,7 +111,6 @@ def main() -> None:
     data_sets = [
         DataSet(
             label_data_set(Path(str(data_dir)), arguments.data_root),
-            PreprocessedData.load(locate_data_dir(Path(str(data_dir)), arguments.data_root)),
             group,
         )
         for data_dir, group in done.groupby(DATA_DIR_COLUMN)
@@ -196,7 +189,7 @@ def _plot_heatmaps(data_set: DataSet, directory: Path) -> None:
 def _load_posterior(
     study: StudyDirectory, data_set: DataSet, prior: Prior
 ) -> tuple[PosteriorSummary, np.ndarray]:
-    """The posterior summary of the run of a prior and its signed axial error at the vertices.
+    """The posterior summary of the run of a prior and its signed axial error at the simplices.
 
     Raises:
         SystemExit: If the data set has no run with the prior.
@@ -208,7 +201,9 @@ def _load_posterior(
         raise SystemExit(f"{data_set.label} has no run with kappa {prior[0]:g}, tau {prior[1]:g}.")
     results = study.run_directory(str(runs["run_id"].iloc[0])).path / "results"
     summary = PosteriorSummary.load(results)
-    return summary, compute_axial_data_diff(summary.axial_mean, data_set.data.ground_truth)
+    return summary, compute_axial_data_diff(
+        summary.axial_mean, SimplexGroundTruth.load(results).angles
+    )
 
 
 def _plot_calibration_curves(
@@ -238,22 +233,13 @@ def _plot_calibration_curves(
     plot_panels(panels, directory / "calibration_curves.pdf", max_num_columns=2)
 
 
-def _split_std_degrees(
-    summary: PosteriorSummary, observed_vertex_indices: np.ndarray
-) -> tuple[np.ndarray, np.ndarray]:
-    """The axial standard deviation [deg] at the observed and at the unobserved vertices."""
-    return split_at_observed_vertices(np.degrees(summary.axial_std), observed_vertex_indices)
-
-
 def _build_std_violin_panel(
-    observed: list[np.ndarray], unobserved: list[np.ndarray], labels: list[str], title: str
+    standard_deviations: list[np.ndarray], labels: list[str], title: str
 ) -> ViolinPanel:
-    """Violins of the standard deviation, observed and unobserved vertices side by side."""
+    """Violins of the axial standard deviation [deg] over the simplices."""
     return ViolinPanel(
-        observed,
+        standard_deviations,
         labels,
-        second_values=unobserved,
-        series_labels=("Observed", "Unobserved"),
         y_label=plot_labels.AXIAL_STANDARD_DEVIATION,
         title=title,
         lower_bound=0.0,
@@ -266,16 +252,11 @@ def _plot_std_violins(
 ) -> None:
     """The distribution of the axial standard deviation of the selected priors of a data set, into
     `std_violins_<data>.pdf`."""
-    observed, unobserved = [], []
-    for prior in selected:
-        summary, _ = _load_posterior(study, data_set, prior)
-        prior_observed, prior_unobserved = _split_std_degrees(
-            summary, data_set.data.observed_vertex_indices
-        )
-        observed.append(prior_observed)
-        unobserved.append(prior_unobserved)
+    standard_deviations = [
+        np.degrees(_load_posterior(study, data_set, prior)[0].axial_std) for prior in selected
+    ]
     panel = _build_std_violin_panel(
-        observed, unobserved, list(selected.values()), "Axial standard deviation"
+        standard_deviations, list(selected.values()), "Axial standard deviation"
     )
     plot_panels(
         [panel],
@@ -290,16 +271,12 @@ def _plot_std_violins_of_noise_models(
 ) -> None:
     """The distribution of the axial standard deviation of the center prior of every data set,
     into `std_violins_noise_models.pdf`."""
-    observed, unobserved = [], []
-    for data_set in data_sets:
-        summary, _ = _load_posterior(study, data_set, find_grid_center(data_set.runs))
-        data_observed, data_unobserved = _split_std_degrees(
-            summary, data_set.data.observed_vertex_indices
-        )
-        observed.append(data_observed)
-        unobserved.append(data_unobserved)
+    standard_deviations = [
+        np.degrees(_load_posterior(study, data_set, find_grid_center(data_set.runs))[0].axial_std)
+        for data_set in data_sets
+    ]
     panel = _build_std_violin_panel(
-        observed, unobserved, [data_set.label for data_set in data_sets], "Center prior"
+        standard_deviations, [data_set.label for data_set in data_sets], "Center prior"
     )
     plot_panels(
         [panel],
@@ -325,7 +302,11 @@ def _plot_center_fields(
     mesh = load_pyvista_mesh(arguments.mesh_path or PROJECT.resolve_path(config.problem.mesh_path))
     standardized = compute_standardized_axial_error(error, summary.axial_std)
     panels = [
-        build_axial_angle_panel(mesh, data_set.data.ground_truth, "Ground truth"),
+        build_axial_angle_panel(
+            mesh,
+            SimplexGroundTruth.load(study.run_directory(run_id).path / "results").angles,
+            "Ground truth",
+        ),
         build_axial_angle_panel(mesh, summary.axial_mean, "Posterior mean"),
         FieldPanel(
             mesh,

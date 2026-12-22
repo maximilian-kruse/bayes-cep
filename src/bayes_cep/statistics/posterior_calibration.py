@@ -19,7 +19,14 @@ Functions:
         deviation.
     compute_gaussian_interval_multiple: The multiple $k$ of a central Gaussian interval of a level.
     compute_calibration_curve: Observed coverage at nominal levels of a Gaussian.
+    compute_binned_error_against_std: Mean and median absolute error in bins of the standard
+        deviation.
+
+Classes:
+    BinnedErrorAgainstStd: The result of `compute_binned_error_against_std`.
 """
+
+from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
@@ -137,3 +144,56 @@ def compute_calibration_curve(
     """
     multiples = compute_gaussian_interval_multiple(nominal_levels)
     return compute_coverage(axial_difference, axial_std, tuple(float(m) for m in multiples))
+
+
+@dataclass(frozen=True)
+class BinnedErrorAgainstStd:
+    """The absolute axial error in bins of the posterior standard deviation.
+
+    Attributes:
+        std_mean (np.ndarray): Mean standard deviation of every bin [rad], shape `(num_bins,)`,
+            increasing.
+        error_mean (np.ndarray): Mean absolute axial error of every bin [rad], same shape.
+        error_median (np.ndarray): Median absolute axial error of every bin [rad], same shape.
+    """
+
+    std_mean: NDArray[np.float64]
+    error_mean: NDArray[np.float64]
+    error_median: NDArray[np.float64]
+
+
+def compute_binned_error_against_std(
+    axial_difference: NDArray[np.float64], axial_std: NDArray[np.float64], num_bins: int
+) -> BinnedErrorAgainstStd:
+    """Mean and median absolute error in bins of the standard deviation.
+
+    The bins hold (nearly) the same number of entries, so that every bin averages about as many
+    simplices: the edges are quantiles of the standard deviation. A standard deviation that is
+    informative gives an error that increases with it; a calibrated Gaussian posterior has a
+    median error of $0.67\\,s$ and a mean error of $0.80\\,s$ in every bin.
+
+    Args:
+        axial_difference (np.ndarray): Signed axial difference of the posterior mean and the truth
+            [rad], shape `(num_simplices,)`.
+        axial_std (np.ndarray): Axial standard deviation [rad], same shape, not negative.
+        num_bins (int): Number of bins, at least one and at most the number of entries.
+
+    Returns:
+        BinnedErrorAgainstStd: The statistics of the bins, in increasing order of the standard
+            deviation.
+
+    Raises:
+        ValueError: If the shapes differ, there are no entries, a standard deviation is negative or
+            `num_bins` is out of range.
+    """
+    _validate_error_and_std(axial_difference, axial_std)
+    if not 1 <= num_bins <= axial_std.size:
+        raise ValueError(f"num_bins must be in [1, {axial_std.size}], got {num_bins}.")
+    order = np.argsort(axial_std, kind="stable")
+    bins = np.array_split(order, num_bins)
+    absolute_error = np.abs(axial_difference)
+    return BinnedErrorAgainstStd(
+        std_mean=np.array([axial_std[members].mean() for members in bins]),
+        error_mean=np.array([absolute_error[members].mean() for members in bins]),
+        error_median=np.array([np.median(absolute_error[members]) for members in bins]),
+    )

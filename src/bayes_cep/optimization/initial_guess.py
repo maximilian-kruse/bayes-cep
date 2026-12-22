@@ -53,7 +53,7 @@ class InitialGuessStrategy(ABC):
             prior (GaussianPrior): The prior of the posterior that is optimized.
 
         Returns:
-            np.ndarray: Initial fiber angle [rad] per vertex.
+            np.ndarray: Initial parameter vector.
 
         Raises:
             ValueError: If the guess does not have the shape of the prior mean.
@@ -106,7 +106,7 @@ class FileInitialGuess(InitialGuessStrategy):
     """Start at the state stored in a `.npy` file, e.g. the estimate of another run.
 
     Attributes:
-        path (Path): The file, one angle [rad] per vertex.
+        path (Path): The file, a parameter vector.
     """
 
     path: Path

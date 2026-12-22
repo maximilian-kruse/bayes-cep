@@ -21,7 +21,7 @@ from ls_bayesian.lowrank.gaussian import LowRankGaussian
 from ls_bayesian.posterior.posterior import LogPosterior
 from numpy.typing import NDArray
 
-from bayes_cep.model.prior_view import PriorGaussianView
+from bayes_cep.model.prior import PriorGaussianView
 
 
 # ==================================================================================================
@@ -91,7 +91,7 @@ class LaplaceBuilder:
         """Evaluate the Gauss-Newton Hessian at `map_estimate` and compute its eigenpairs.
 
         Args:
-            map_estimate (np.ndarray): MAP estimate [rad] per vertex, shape `(num_vertices,)`.
+            map_estimate (np.ndarray): MAP estimate (a parameter vector), shape `(num_parameters,)`.
 
         Returns:
             LaplaceApproximation: The approximation centered at `map_estimate`.

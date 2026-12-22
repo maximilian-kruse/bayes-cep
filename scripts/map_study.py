@@ -40,11 +40,10 @@ Of the runs of the best prior, the errors of all seeds are pooled in the distrib
 field shows the MAP estimate of the run of the lowest final loss, which is comparable between the
 seeds (they optimize the same posterior) and needs no ground truth.
 
-- `violins_<data>.pdf`: for every data set, the distribution over the vertices of the absolute
-  axial error and of the arrival-time error (at the observed and at the unobserved vertices) of
-  the prior mean (the baseline) and of selected priors: the center and the four corners of the grid
-  of the prior parameters (independent of the results, so they show the effect of the prior across
-  the grid), and those given by `--prior`.
+- `violins_<data>.pdf`: for every data set, the distribution of the absolute axial error (over
+  the simplices) and of the arrival-time error (over the vertices) of selected priors: the center
+  and the four corners of the grid of the prior parameters (independent of the results, so they
+  show the effect of the prior across the grid), and those given by `--prior`.
 - `seed_spread_final_loss.pdf` and `seed_spread_mean_error.pdf` (only with a seed sweep): for the
   same selected priors, the final loss and the mean error of the runs of all initial guesses, one
   panel per data set and one point per run on a vertical line (a box plot without the box), with a
@@ -52,7 +51,7 @@ seeds (they optimize the same posterior) and needs no ground truth.
   different priors are those of different posteriors, so compare the lengths of the columns, not
   their heights. For the spread over the whole grid of priors, see the heatmaps above.
 - `noise_models_<criterion>_violins.pdf`: the same for the best prior of each data set, in one
-  plot, each next to the prior mean of its data set.
+  plot.
 - `noise_models_<criterion>_error_cdf.pdf`: the cumulative distribution of the axial error of the
   best prior of each data set.
 - `noise_models_<criterion>_fields.pdf`: the ground truth and the MAP estimate of the best prior of
@@ -80,20 +79,23 @@ import pandas as pd
 from pystuds.directories import CONFIG_RECORD, StudyDirectory
 
 from bayes_cep.mesh.io import load_pyvista_mesh
-from bayes_cep.mesh.topology import get_triangle_connectivity
+from bayes_cep.model.parametrization import compute_simplex_fiber_angles
 from bayes_cep.statistics.axial_error_metrics import (
     ERROR_THRESHOLDS_DEGREES,
     compute_absolute_axial_error_degrees,
     compute_empirical_cdf,
 )
-from bayes_cep.statistics.axial_statistics import compute_axial_data_diff
 from bayes_cep.visualization import plot_labels
 from bayes_cep.visualization.distribution_plots import StripPanel, ViolinPanel
 from bayes_cep.visualization.line_plots import Line, LinePanel
 from bayes_cep.visualization.mesh_plots import build_axial_angle_panel, plot_fields
 from bayes_cep.visualization.panel_plots import plot_panels
 from runs.run_types.map import MapErrors, MapResults, MapRunConfig
-from runs.shared.preprocessed_data import PreprocessedData, build_observed_mask
+from runs.shared.inference import (
+    assemble_vertex_to_simplex_matrix,
+    compute_ground_truth_simplex_angles,
+)
+from runs.shared.preprocessed_data import PreprocessedData
 from runs.shared.project import PROJECT
 from runs.shared.study_summary import (
     DATA_DIR_COLUMN,
@@ -125,9 +127,7 @@ HEATMAP_METRICS = (
     ("fraction_below_20_deg", "Fraction of simplices below 20 deg", False),
     ("axial_concentration", "Axial concentration", False),
     ("skill_score", "Skill score", False),
-    ("activation_time_rmse_all", "Activation-time RMSE", False),
-    ("activation_time_rmse_observed", "Activation-time RMSE, observed", False),
-    ("activation_time_rmse_unobserved", "Activation-time RMSE, unobserved", False),
+    ("activation_time_rmse", "Activation-time RMSE", False),
     ("loss_reduction", plot_labels.LOSS_REDUCTION, False),
     ("num_iterations", "Number of iterations", False),
 )
@@ -315,24 +315,10 @@ def _plot_comparison(
 ) -> None:
     """Plot the error distributions and the optimization histories of the runs in `group`, one
     curve per run labeled by `labels`, into `comparison/<data><name_suffix>_*.pdf`."""
-    data = PreprocessedData.load(locate_data_dir(data_dir, arguments.data_root))
     errors, losses, gradient_norms = [], [], []
     for run_id in group["run_id"]:
-        run_path = study.run_directory(run_id).path
-        config = MapRunConfig.from_json_dict(json.loads((run_path / CONFIG_RECORD).read_text()))
-        results = MapResults.load(run_path / "results")
-        if not errors:
-            mesh = load_pyvista_mesh(
-                arguments.mesh_path or PROJECT.resolve_path(config.problem.mesh_path)
-            )
-            to_simplices = config.problem.interpolation.assemble_matrix(
-                mesh.points, get_triangle_connectivity(mesh)
-            )
-            ground_truth_simplices = to_simplices @ data.ground_truth
-        difference = compute_axial_data_diff(
-            to_simplices @ results.estimate, ground_truth_simplices
-        )
-        errors.append(np.degrees(np.abs(difference)))
+        results = MapResults.load(study.run_directory(run_id).path / "results")
+        errors.append(compute_absolute_axial_error_degrees(_load_errors(study, run_id).axial_error))
         losses.append(results.loss_history)
         gradient_norms.append(results.gradient_norm_history)
     name = f"{label_data_set(data_dir, arguments.data_root)}{name_suffix}"
@@ -401,18 +387,15 @@ class DataSet:
 
 @dataclass(frozen=True)
 class PooledErrors:
-    """The errors over the vertices of all runs of a prior (the seeds), side by side.
+    """The errors of all runs of a prior (the seeds), side by side.
 
     Attributes:
-        axial_error_degrees (np.ndarray): Absolute axial error [deg] at the used vertices.
-        observed_activation_time_error (np.ndarray): Activation-time error at the observed
-            vertices.
-        unobserved_activation_time_error (np.ndarray): The same at the other vertices.
+        axial_error_degrees (np.ndarray): Absolute axial error [deg] on the simplices.
+        activation_time_error (np.ndarray): Activation-time error at the vertices.
     """
 
     axial_error_degrees: np.ndarray
-    observed_activation_time_error: np.ndarray
-    unobserved_activation_time_error: np.ndarray
+    activation_time_error: np.ndarray
 
 
 # ==================================================================================================
@@ -538,33 +521,22 @@ def _load_errors(study: StudyDirectory, run_id: str) -> MapErrors:
 
 
 def _pool_axial_and_activation_time_errors(
-    axial_errors: list[np.ndarray],
-    activation_time_errors: list[np.ndarray],
-    observed_vertex_indices: np.ndarray,
+    axial_errors: list[np.ndarray], activation_time_errors: list[np.ndarray]
 ) -> PooledErrors:
-    """Concatenate the signed axial errors [rad] (as the absolute error in degrees) and split the
-    arrival-time errors into the observed and the unobserved vertices."""
-    axial, observed, unobserved = [], [], []
-    for axial_error, activation_time_error in zip(
-        axial_errors, activation_time_errors, strict=True
-    ):
-        is_observed = build_observed_mask(activation_time_error.shape[0], observed_vertex_indices)
-        axial.append(compute_absolute_axial_error_degrees(axial_error))
-        observed.append(activation_time_error[is_observed].astype(np.float64))
-        unobserved.append(activation_time_error[~is_observed].astype(np.float64))
-    return PooledErrors(np.concatenate(axial), np.concatenate(observed), np.concatenate(unobserved))
+    """Concatenate the signed axial errors [rad] (as the absolute error in degrees) and the
+    arrival-time errors."""
+    return PooledErrors(
+        np.concatenate([compute_absolute_axial_error_degrees(error) for error in axial_errors]),
+        np.concatenate([error.astype(np.float64) for error in activation_time_errors]),
+    )
 
 
-def pool_errors(
-    study: StudyDirectory, run_ids: list[str], observed_vertex_indices: np.ndarray
-) -> PooledErrors:
-    """The errors of the estimates over the vertices of several runs of one data set,
-    concatenated.
+def pool_errors(study: StudyDirectory, run_ids: list[str]) -> PooledErrors:
+    """The errors of the estimates of several runs of one data set, concatenated.
 
     Args:
         study (StudyDirectory): The MAP study.
         run_ids (list[str]): The runs, e.g. those of the seeds of one prior.
-        observed_vertex_indices (np.ndarray): Indices of the observed vertices of the data set.
 
     Returns:
         PooledErrors: The errors of the runs, one after the other.
@@ -576,34 +548,6 @@ def pool_errors(
     return _pool_axial_and_activation_time_errors(
         [run_errors.axial_error for run_errors in errors],
         [run_errors.activation_time_error for run_errors in errors],
-        observed_vertex_indices,
-    )
-
-
-def read_prior_mean_errors(
-    study: StudyDirectory, run_id: str, observed_vertex_indices: np.ndarray
-) -> PooledErrors:
-    """The errors of the prior mean over the vertices of a data set.
-
-    The prior mean belongs to the data, so every run on it has the same errors: those of one run
-    are read.
-
-    Args:
-        study (StudyDirectory): The MAP study.
-        run_id (str): Any run on the data set.
-        observed_vertex_indices (np.ndarray): Indices of the observed vertices of the data set.
-
-    Returns:
-        PooledErrors: The errors of the prior mean.
-
-    Raises:
-        SystemExit: If the run has no error arrays.
-    """
-    errors = _load_errors(study, run_id)
-    return _pool_axial_and_activation_time_errors(
-        [errors.prior_mean_axial_error],
-        [errors.prior_mean_activation_time_error],
-        observed_vertex_indices,
     )
 
 
@@ -613,23 +557,20 @@ def _build_violin_panels(
     noise_standard_deviation: float,
     x_rotation: float,
 ) -> list[ViolinPanel]:
-    """The violins of the axial error and of the arrival-time error (observed and unobserved
-    vertices side by side) of several error sets, on the scale that is linear within one standard
-    deviation of the noise."""
+    """The violins of the axial error and of the arrival-time error of several error sets, the
+    latter on the scale that is linear within one standard deviation of the noise."""
     axial_panel = ViolinPanel(
         [errors.axial_error_degrees for errors in pooled],
         labels,
         y_label=plot_labels.ABSOLUTE_AXIAL_ERROR,
-        title="Axial error at the used vertices",
+        title="Axial error on the simplices",
         lower_bound=0.0,
         upper_bound=90.0,
         x_tick_rotation=x_rotation,
     )
     activation_time_panel = ViolinPanel(
-        [errors.observed_activation_time_error for errors in pooled],
+        [errors.activation_time_error for errors in pooled],
         labels,
-        second_values=[errors.unobserved_activation_time_error for errors in pooled],
-        series_labels=("Observed", "Unobserved"),
         y_label=plot_labels.ACTIVATION_TIME_ERROR,
         title="Arrival-time error",
         y_scale="symlog",
@@ -643,20 +584,15 @@ def _build_violin_panels(
 def _plot_selected_priors(
     study: StudyDirectory, data_set: DataSet, selected: dict[Prior, str], directory: Path
 ) -> None:
-    """The violins of the prior mean and of the selected priors of a data set, into
+    """The violins of the selected priors of a data set into
     `violins_<data>.pdf`."""
-    observed_vertex_indices = data_set.data.observed_vertex_indices
     pooled = [
-        read_prior_mean_errors(study, str(data_set.runs["run_id"].iloc[0]), observed_vertex_indices)
-    ] + [
-        pool_errors(
-            study, list(_runs_of_prior(data_set.runs, prior)["run_id"]), observed_vertex_indices
-        )
+        pool_errors(study, list(_runs_of_prior(data_set.runs, prior)["run_id"]))
         for prior in selected
     ]
     panels = _build_violin_panels(
         pooled,
-        [plot_labels.PRIOR_MEAN, *selected.values()],
+        list(selected.values()),
         float(np.sqrt(data_set.data.noise_variance)),
         20.0,
     )
@@ -710,31 +646,19 @@ def _plot_noise_models(
     """The violins and the distribution function of the error of the best prior of every data set,
     into `noise_models_<criterion>_violins.pdf` and `..._error_cdf.pdf`."""
     pooled = [
-        pool_errors(
-            study,
-            list(_runs_of_prior(data_set.runs, prior)["run_id"]),
-            data_set.data.observed_vertex_indices,
-        )
+        pool_errors(study, list(_runs_of_prior(data_set.runs, prior)["run_id"]))
         for data_set, prior in zip(data_sets, best_priors, strict=True)
     ]
-    # The prior mean next to the best prior of every data set: the observed vertices, and so the
-    # split of the arrival-time error, differ between the data sets
-    violin_errors, violin_labels = [], []
-    for data_set, prior, errors in zip(data_sets, best_priors, pooled, strict=True):
-        prior_mean_errors = read_prior_mean_errors(
-            study, str(data_set.runs["run_id"].iloc[0]), data_set.data.observed_vertex_indices
-        )
-        violin_errors += [prior_mean_errors, errors]
-        violin_labels += [
-            f"{_describe_observations(data_set)}\n{plot_labels.PRIOR_MEAN}",
-            f"{_describe_observations(data_set)}\n{plot_labels.format_prior(*prior)}",
-        ]
+    violin_labels = [
+        f"{_describe_observations(data_set)}\n{plot_labels.format_prior(*prior)}"
+        for data_set, prior in zip(data_sets, best_priors, strict=True)
+    ]
     smallest_noise = min(float(np.sqrt(data_set.data.noise_variance)) for data_set in data_sets)
     plot_panels(
-        _build_violin_panels(violin_errors, violin_labels, smallest_noise, 30.0),
+        _build_violin_panels(pooled, violin_labels, smallest_noise, 30.0),
         directory / f"noise_models_{criterion}_violins.pdf",
         panel_size=(max(5.0, 1.3 * len(violin_labels)), 4.5),
-        title=f"Prior mean and best prior by {criterion}",
+        title=f"Best prior by {criterion}",
     )
     lines = []
     for data_set, errors in zip(data_sets, pooled, strict=True):
@@ -767,20 +691,32 @@ def _plot_best_fields(
             print(f"Warning: the ground truth of {data_set.label} differs from the first one")
     panels = []
     mesh = None
+    to_simplices = None
     for data_set, prior in zip(data_sets, best_priors, strict=True):
         run_id = find_best_seed_run_id(data_set.runs, *prior)
         run_path = study.run_directory(run_id).path
+        config = MapRunConfig.from_json_dict(json.loads((run_path / CONFIG_RECORD).read_text()))
         if mesh is None:
-            config = MapRunConfig.from_json_dict(json.loads((run_path / CONFIG_RECORD).read_text()))
             mesh = load_pyvista_mesh(
                 arguments.mesh_path or PROJECT.resolve_path(config.problem.mesh_path)
             )
-            panels.append(build_axial_angle_panel(mesh, ground_truth, "Ground truth"))
+            to_simplices = assemble_vertex_to_simplex_matrix(config.problem, mesh)
+            panels.append(
+                build_axial_angle_panel(
+                    mesh,
+                    compute_ground_truth_simplex_angles(
+                        data_sets[0].data, config.problem.parametrization, to_simplices
+                    ),
+                    "Ground truth",
+                )
+            )
         estimate = MapResults.load(run_path / "results").estimate
         panels.append(
             build_axial_angle_panel(
                 mesh,
-                estimate,
+                compute_simplex_fiber_angles(
+                    estimate, config.problem.parametrization, to_simplices
+                ),
                 f"{_describe_observations(data_set)}, {plot_labels.format_prior(*prior)}",
             )
         )

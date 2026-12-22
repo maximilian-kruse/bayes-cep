@@ -41,8 +41,8 @@ from pystuds.directories import RunDirectory
 from pystuds.run import Metrics, Run, StepReporter
 
 from bayes_cep.mesh.io import load_pyvista_mesh
-from bayes_cep.mesh.topology import get_triangle_connectivity
 from bayes_cep.model.eikonal_map import EikonalParameterToSolutionMap
+from bayes_cep.model.parametrization import compute_simplex_fiber_angles
 from bayes_cep.optimization.initial_guess import (
     FileInitialGuess,
     PriorMeanInitialGuess,
@@ -55,6 +55,7 @@ from bayes_cep.prior_calibration.cross_validation import (
 )
 from bayes_cep.statistics.axial_error_metrics import (
     ERROR_THRESHOLDS_DEGREES,
+    RANDOM_ORIENTATION_MEAN_ERROR_DEGREES,
     compute_absolute_axial_error_degrees,
     compute_axial_error_metrics,
     compute_empirical_cdf,
@@ -67,7 +68,13 @@ from bayes_cep.visualization.histogram_plots import HistogramPanel
 from bayes_cep.visualization.line_plots import Line, LinePanel
 from bayes_cep.visualization.mesh_plots import FieldPanel, build_axial_angle_panel, plot_fields
 from bayes_cep.visualization.panel_plots import plot_panels
-from runs.shared.inference import AssembledPosterior, InferenceProblemConfig, assemble_posterior
+from runs.shared.inference import (
+    AssembledPosterior,
+    InferenceProblemConfig,
+    assemble_posterior,
+    assemble_vertex_to_simplex_matrix,
+    compute_ground_truth_simplex_angles,
+)
 from runs.shared.preprocessed_data import PreprocessedData
 from runs.shared.records import ArrayRecord, describe_array
 
@@ -129,36 +136,28 @@ class MapResults(ArrayRecord):
 
 @dataclass(frozen=True)
 class MapErrors(ArrayRecord):
-    """The errors of the MAP estimate and of the prior mean against the ground truth, per vertex,
-    as the plots of the studies need them (a violin or a distribution function of the errors of
-    the best runs, with the prior mean as the baseline).
+    """The errors of the MAP estimate against the ground truth, as the plots of the studies need
+    them (a violin or a distribution function of the errors of the best runs).
 
     They are stored in single precision: the metrics in the run table are computed in double
     precision, and these arrays only feed plots.
 
     Attributes:
-        axial_error (np.ndarray): Signed axial difference `estimate - ground truth` [rad] at the
-            used vertices (`EikonalParameterToSolutionMap.used_vertex_mask`), shape
-            `(num_used_vertices,)`.
+        axial_error (np.ndarray): Signed axial difference `estimate - ground truth` [rad] of the
+            fiber angles on the simplices
+            (`compute_simplex_fiber_angles`), shape
+            `(num_simplices,)`.
         activation_time_error (np.ndarray): Activation time of the estimate minus that of the
             ground truth at every vertex, shape `(num_vertices,)`.
-        prior_mean_axial_error (np.ndarray): The same as `axial_error` for the prior mean.
-        prior_mean_activation_time_error (np.ndarray): The same as `activation_time_error` for the
-            prior mean. The prior mean belongs to the data, so it is the same in all runs on the
-            same data.
     """
 
     FILE_NAMES: ClassVar[Mapping[str, str]] = {
         "axial_error": "axial_error.npy",
         "activation_time_error": "activation_time_error.npy",
-        "prior_mean_axial_error": "prior_mean_axial_error.npy",
-        "prior_mean_activation_time_error": "prior_mean_activation_time_error.npy",
     }
 
     axial_error: np.ndarray
     activation_time_error: np.ndarray
-    prior_mean_axial_error: np.ndarray
-    prior_mean_activation_time_error: np.ndarray
 
 
 @dataclass(frozen=True)
@@ -225,10 +224,6 @@ class MapRun(Run[MapRunConfig]):
                 "vertices (single precision).",
                 "activation_time_error": "Activation time of the estimate minus that of the "
                 "ground truth at every vertex (single precision).",
-                "prior_mean_axial_error": "Signed axial difference of the prior mean to the "
-                "ground truth [rad] at the used vertices (single precision).",
-                "prior_mean_activation_time_error": "Activation time of the prior mean minus that "
-                "of the ground truth at every vertex (single precision).",
             }
         ),
         **HeldOutResiduals.describe_files(
@@ -258,20 +253,22 @@ class MapRun(Run[MapRunConfig]):
         data = PreprocessedData.load(self.project.resolve_path(problem.data_dir))
         results = MapResults.load(directory.results_path)
         mesh = load_pyvista_mesh(self.project.resolve_path(problem.mesh_path))
-        to_simplices = problem.interpolation.assemble_matrix(
-            mesh.points, get_triangle_connectivity(mesh)
+        to_simplices = assemble_vertex_to_simplex_matrix(problem, mesh)
+        estimate_angles = compute_simplex_fiber_angles(
+            results.estimate, problem.parametrization, to_simplices
+        )
+        truth_angles = compute_ground_truth_simplex_angles(
+            data, problem.parametrization, to_simplices
         )
 
         plot_fields(
             [
-                build_axial_angle_panel(mesh, data.ground_truth, "Ground truth"),
-                build_axial_angle_panel(mesh, results.estimate, plot_labels.MAP_ESTIMATE),
+                build_axial_angle_panel(mesh, truth_angles, "Ground truth"),
+                build_axial_angle_panel(mesh, estimate_angles, plot_labels.MAP_ESTIMATE),
             ],
             plots / TRUTH_VS_ESTIMATE_PLOT_FILE_NAME,
         )
-        difference = compute_axial_data_diff(
-            to_simplices @ results.estimate, to_simplices @ data.ground_truth
-        )
+        difference = MapErrors.load(directory.results_path).axial_error
         # The absolute error: the sign of an axial difference is not defined near 90 degrees
         error_degrees = np.degrees(np.abs(difference))
         field_panel = FieldPanel(
@@ -360,35 +357,22 @@ class MapRun(Run[MapRunConfig]):
 
     @staticmethod
     def _plot_error_distributions(errors: MapErrors, data: PreprocessedData, path: Path) -> None:
-        """The distribution over the vertices of the axial error, and of the arrival-time error
-        at the observed and at the unobserved vertices (the latter on a scale that is linear
-        within one standard deviation of the noise), of the prior mean and of the MAP estimate."""
-        axial_errors_degrees = [
-            compute_absolute_axial_error_degrees(axial_error)
-            for axial_error in (errors.prior_mean_axial_error, errors.axial_error)
-        ]
-        activation_time_errors = [
-            activation_time_error.astype(np.float64)
-            for activation_time_error in (
-                errors.prior_mean_activation_time_error,
-                errors.activation_time_error,
-            )
-        ]
-        is_observed = data.observed_mask
-        labels = [plot_labels.PRIOR_MEAN, plot_labels.MAP_ESTIMATE]
+        """The distribution of the axial error over the simplices, and of the arrival-time error
+        over the vertices (on a scale that is linear within one standard deviation of the noise),
+        of the MAP estimate."""
+        axial_error_degrees = compute_absolute_axial_error_degrees(errors.axial_error)
+        activation_time_error = errors.activation_time_error.astype(np.float64)
         axial_panel = ViolinPanel(
-            axial_errors_degrees,
-            labels,
+            [axial_error_degrees],
+            [plot_labels.MAP_ESTIMATE],
             y_label=plot_labels.ABSOLUTE_AXIAL_ERROR,
-            title="Axial error at the used vertices",
+            title="Axial error on the simplices",
             lower_bound=0.0,
             upper_bound=90.0,
         )
         activation_time_panel = ViolinPanel(
-            [error[is_observed] for error in activation_time_errors],
-            labels,
-            second_values=[error[~is_observed] for error in activation_time_errors],
-            series_labels=("Observed", "Unobserved"),
+            [activation_time_error],
+            [plot_labels.MAP_ESTIMATE],
             y_label=plot_labels.ACTIVATION_TIME_ERROR,
             title="Arrival-time error",
             y_scale="symlog",
@@ -413,7 +397,7 @@ class MapRun(Run[MapRunConfig]):
                 initial_guess = build_initial_guess(
                     config.initial_guess, self.project, assembled.log_posterior.prior
                 )
-            logger.info(f"      {describe_array('initial guess [rad]', initial_guess)}")
+            logger.info(f"      {describe_array('initial guess', initial_guess)}")
             with steps.step("Building the optimizer"):
                 model, optimizer = config.optimizer.build(assembled.log_posterior, optimizer_logger)
             # The optimizer records the loss after each accepted step, not at its start
@@ -498,6 +482,7 @@ class MapRun(Run[MapRunConfig]):
             np.load(self.project.resolve_path(problem.basis_vectors_path)),
             problem.eikonal,
             problem.interpolation,
+            problem.parametrization,
         )
 
     @staticmethod
@@ -536,39 +521,50 @@ class MapRun(Run[MapRunConfig]):
     ) -> tuple[dict[str, float], MapErrors]:
         """Compare the estimate with the ground truth: axial error, losses and activation times.
 
-        Returns the scalar metrics and the errors per vertex (`MapErrors`).
+        Returns the scalar metrics and the errors (`MapErrors`).
 
-        The angular error is measured at the used vertices only, the ones that enter the forward
-        model (`EikonalParameterToSolutionMap.used_vertex_mask`); the others are constrained by
-        the prior alone.
+        The angular error is measured on the simplices, the resolution of the fields that enter the
+        forward model: the estimate and the ground truth are interpolated to the simplices as
+        parameters and read as angles there. The activation-time errors are per vertex.
         """
         data = assembled.data
         log_posterior = assembled.log_posterior
-        used = forward_map.used_vertex_mask
-        difference = compute_axial_data_diff(estimate[used], data.ground_truth[used])
-        metrics = compute_axial_error_metrics(difference)
-        metrics["num_used_vertices"] = int(used.sum())
-
-        prior_mean_difference = compute_axial_data_diff(
-            data.prior_mean[used], data.ground_truth[used]
+        parametrization = self.config.problem.parametrization
+        estimate_angles = parametrization.compute_fiber_angles(estimate)
+        truth = parametrization.compute_parameter_from_angles(data.ground_truth)
+        difference = compute_axial_data_diff(
+            compute_simplex_fiber_angles(
+                estimate, parametrization, assembled.vertex_to_simplex_matrix
+            ),
+            assembled.ground_truth_simplex_angles,
         )
-        prior_mean_error = np.degrees(np.abs(prior_mean_difference)).mean()
-        metrics["prior_mean_error_mean_deg"] = float(prior_mean_error)
-        metrics["skill_score"] = compute_skill_score(metrics["error_mean_deg"], prior_mean_error)
+        metrics = compute_axial_error_metrics(difference)
+        metrics["num_simplices"] = int(difference.size)
+
+        # The baseline of the skill is a random orientation, which every parametrization has; the
+        # prior mean holds no orientation for the zero-mean doubled-angle vector
+        metrics["skill_score"] = compute_skill_score(
+            metrics["error_mean_deg"], RANDOM_ORIENTATION_MEAN_ERROR_DEGREES
+        )
 
         # The final loss is the optimizer's own; the loss of the ground truth tells whether the
-        # optimizer stopped above it (it is then in a local minimum) or below it. The prior is
-        # real-valued, so the stored truth is evaluated as it is: for synthetic data it is the
-        # draw from the prior itself. A patient field is only one representative of each axial
-        # angle and has cuts where the representative jumps by pi, which the prior counts as
-        # roughness; the same axial field on the branch of the estimate (within pi/2 of it at
-        # every vertex) avoids that, but it has cuts of its own wherever the estimate is far from
-        # the truth, so the total of that comparison is reported separately.
+        # optimizer stopped above it (it is then in a local minimum) or below it. The truth is
+        # evaluated as the parameter of its angles (for the angle parametrization the angles
+        # themselves: the prior is real-valued, and for synthetic data the truth is the draw from
+        # the prior itself; the doubled-angle vector of a fiber has unit length). A patient field
+        # is only one representative of each axial angle and has cuts where the representative
+        # jumps by pi, which the prior counts as roughness; the same axial field on the branch of
+        # the estimate (within pi/2 of it at every vertex) avoids that, but it has cuts of its own
+        # wherever the estimate is far from the truth, so the total of that comparison is
+        # reported separately.
         final_likelihood = log_posterior.evaluate_likelihood_cost(estimate)
         final_prior = log_posterior.evaluate_prior_cost(estimate)
-        truth_likelihood = log_posterior.evaluate_likelihood_cost(data.ground_truth)
-        truth_prior = log_posterior.evaluate_prior_cost(data.ground_truth)
-        truth_on_estimate_branch = estimate + compute_axial_data_diff(data.ground_truth, estimate)
+        truth_likelihood = log_posterior.evaluate_likelihood_cost(truth)
+        truth_prior = log_posterior.evaluate_prior_cost(truth)
+        # Only an angle has branches; the vector of the truth is the same on every branch.
+        truth_on_estimate_branch = parametrization.compute_parameter_from_angles(
+            estimate_angles + compute_axial_data_diff(data.ground_truth, estimate_angles)
+        )
         metrics["loss_final_likelihood"] = float(final_likelihood)
         metrics["loss_final_prior"] = float(final_prior)
         metrics["loss_truth"] = float(truth_likelihood + truth_prior)
@@ -579,23 +575,11 @@ class MapRun(Run[MapRunConfig]):
             + log_posterior.evaluate_prior_cost(truth_on_estimate_branch)
         )
 
-        true_activation_times = forward_map.evaluate_forward(data.ground_truth)
+        true_activation_times = forward_map.evaluate_forward(truth)
         activation_time_error = forward_map.evaluate_forward(estimate) - true_activation_times
-        prior_mean_activation_time_error = (
-            forward_map.evaluate_forward(data.prior_mean) - true_activation_times
-        )
-        is_observed = data.observed_mask
-        metrics["activation_time_rmse_all"] = float(np.sqrt(np.mean(activation_time_error**2)))
-        metrics["activation_time_rmse_observed"] = float(
-            np.sqrt(np.mean(activation_time_error[is_observed] ** 2))
-        )
-        metrics["activation_time_rmse_unobserved"] = float(
-            np.sqrt(np.mean(activation_time_error[~is_observed] ** 2))
-        )
+        metrics["activation_time_rmse"] = float(np.sqrt(np.mean(activation_time_error**2)))
         errors = MapErrors(
             axial_error=difference.astype(np.float32),
             activation_time_error=activation_time_error.astype(np.float32),
-            prior_mean_axial_error=prior_mean_difference.astype(np.float32),
-            prior_mean_activation_time_error=prior_mean_activation_time_error.astype(np.float32),
         )
         return metrics, errors

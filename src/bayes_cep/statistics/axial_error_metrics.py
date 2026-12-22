@@ -8,6 +8,7 @@ piecewise-constant fields the forward model works with.
 Constants:
     ERROR_PERCENTILES: Percentiles of the absolute error that are reported.
     ERROR_THRESHOLDS_DEGREES: Thresholds of the fractions of simplices with a smaller error.
+    RANDOM_ORIENTATION_MEAN_ERROR_DEGREES: Mean absolute error of a uniformly random orientation.
 
 Functions:
     compute_absolute_axial_error_degrees: Absolute error in degrees, within its bounds.
@@ -21,6 +22,9 @@ from numpy.typing import NDArray
 
 ERROR_PERCENTILES = (90, 95, 99)
 ERROR_THRESHOLDS_DEGREES = (5, 10, 20)
+# The mean absolute axial error of a fiber orientation drawn uniformly at random: the absolute axial
+# difference of two independent uniform angles is uniform on [0, pi/2], with mean pi/4.
+RANDOM_ORIENTATION_MEAN_ERROR_DEGREES = 45.0
 
 
 def compute_absolute_axial_error_degrees(

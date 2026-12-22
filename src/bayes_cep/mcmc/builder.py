@@ -38,7 +38,7 @@ from ls_bayesian.mcmc.storage import ZarrStorage
 from ls_bayesian.posterior.posterior import LogPosterior
 
 from bayes_cep.mcmc.measures import LikelihoodTargetMeasure
-from bayes_cep.model.prior_view import PriorGaussianView
+from bayes_cep.model.prior import PriorGaussianView
 
 # Directory name of the Zarr store within the output directory; fixed, so that the files of a run
 # do not depend on its settings.

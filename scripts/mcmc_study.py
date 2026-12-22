@@ -15,13 +15,13 @@ least two of them) are pooled into one posterior summary of the fiber-angle fiel
 `pooled/<study>_<algorithm>_<step width>/` of the first study. A production result is the posterior
 of many chains together, not of one. Per group the script writes:
 
-- `pooled_axial_mean.npy`, `pooled_axial_variance.npy`: per vertex, the axial mean and variance of
+- `pooled_axial_mean.npy`, `pooled_axial_variance.npy`: per simplex, the axial mean and variance of
   all samples after the burn-in of every chain (the mean resultant of the doubled angles, pooled
   with the number of samples of each chain; see `bayes_cep.statistics.axial_statistics`).
-- `rhat_summary.npy`: a between/within estimate $\sqrt{1 + B/W}$ per vertex from the axial means and
-  variances of the chains, with $B$ the variance of the chain means about the pooled mean and $W$
-  the mean axial variance. It needs no samples and approximates the split R-hat for concentrated
-  posteriors.
+- `rhat_summary.npy`: a between/within estimate $\sqrt{1 + B/W}$ per simplex from the axial means
+  and variances of the chains, with $B$ the variance of the chain means about the pooled mean and
+  $W$ the mean axial variance. It needs no samples and approximates the split R-hat for
+  concentrated posteriors.
 - `effective_sample_size_sum.npy`: the sum of the effective sample sizes of the chains (from the
   runs); a pooled ESS if the chains agree, i.e. the R-hat is close to 1.
 - with `--samples`, which streams the Zarr stores of the chains: `rhat_split.npy` (the split R-hat
@@ -32,9 +32,9 @@ of many chains together, not of one. Per group the script writes:
   equal-tailed credible interval of the angle at the level `--level`, from every `--thinning`-th
   sample, about the pooled mean on the branch $(-\pi/2, \pi/2]$ of the deviation).
 - `pooled_summary.json`: the number of chains and samples, the quantiles of the R-hats and ESS, the
-  error metrics of the pooled axial mean against the ground truth of the data of the runs (per
-  vertex, not per simplex; `bayes_cep.statistics.axial_error_metrics`) and, with `--samples`, the
-  fraction of vertices whose interval contains the truth.
+  error metrics of the pooled axial mean against the ground truth on the simplices that the runs
+  stored (`bayes_cep.statistics.axial_error_metrics`) and, with `--samples`, the fraction of
+  simplices whose interval contains the truth.
 
 Only runs in the state `done` are used. Chains may differ in length and burn-in. The posterior of
 one chain is a sample of the same distribution only if the chains agree: look at the R-hat first.
@@ -56,7 +56,6 @@ import pandas as pd
 from ls_bayesian.mcmc.storage import ZarrStorage
 from pystuds.directories import RunDirectory, RunState, StudyDirectory
 
-from bayes_cep.mcmc.builder import SAMPLE_STORE_NAME
 from bayes_cep.mcmc.diagnostics import (
     ChainMoments,
     compute_axial_credible_interval,
@@ -68,10 +67,8 @@ from bayes_cep.statistics.axial_error_metrics import compute_axial_error_metrics
 from bayes_cep.statistics.axial_statistics import compute_axial_data_diff, wrap_axial_angles
 from bayes_cep.visualization.line_plots import Line, LinePanel
 from bayes_cep.visualization.panel_plots import plot_panels
-from runs.run_types.mcmc import ChainDiagnostics
-from runs.shared.posterior_summary import PosteriorSummary
-from runs.shared.preprocessed_data import PreprocessedData
-from runs.shared.project import PROJECT
+from runs.run_types.mcmc import ANGLE_SAMPLE_STORE_NAME, ChainDiagnostics
+from runs.shared.posterior_summary import PosteriorSummary, SimplexGroundTruth
 from runs.shared.study_summary import read_done_runs
 
 # (column, axis label, logarithmic axis)
@@ -84,7 +81,6 @@ METRICS = (
 ESS_FILE = ChainDiagnostics.FILE_NAMES["effective_sample_size"]
 MEAN_FILE = PosteriorSummary.FILE_NAMES["axial_mean"]
 STD_FILE = PosteriorSummary.FILE_NAMES["axial_std"]
-GROUND_TRUTH_FILE = PreprocessedData.FILE_NAMES["ground_truth"]
 BLOCK_SIZE = 200  # samples read at once for the credible interval
 VERTEX_BLOCK_SIZE = 64  # vertices processed at once for the R-hat and the effective sample size
 RHAT_THRESHOLDS = (1.01, 1.05, 1.1)
@@ -197,8 +193,8 @@ class ChainRecord:
 
     @property
     def store_path(self) -> Path:
-        """The Zarr store of the chain."""
-        return self.run_dir / "results" / SAMPLE_STORE_NAME
+        """The Zarr store of the fiber angles of the chain on the simplices."""
+        return self.run_dir / "results" / ANGLE_SAMPLE_STORE_NAME
 
 
 def read_chain_record(run_dir: Path) -> ChainRecord | None:
@@ -298,8 +294,7 @@ def _pool_group(group: pd.DataFrame, output: Path, arguments: argparse.Namespace
         width = wrap_axial_angles(upper - lower)
         summary["interval_width_deg"] = _quantiles(np.degrees(np.abs(width)))
 
-    data_dir = PROJECT.resolve_path(Path(chains[0].config["problem"]["data_dir"]))
-    truth = np.load(data_dir / GROUND_TRUTH_FILE)
+    truth = SimplexGroundTruth.load(chains[0].run_dir / "results").angles
     summary["error_of_pooled_mean"] = compute_axial_error_metrics(
         compute_axial_data_diff(mean, truth)
     )

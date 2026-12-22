@@ -29,6 +29,7 @@ from bayes_cep.mesh.interpolation import (
 )
 from bayes_cep.mesh.io import load_pyvista_mesh
 from bayes_cep.model.eikonal_map import EikonalParameterToSolutionMap, EikonalSolverSettings
+from bayes_cep.model.parametrization import AngleParametrization
 from bayes_cep.preprocessing.synthetic_observations import (
     ObservationSamplingSettings,
     generate_synthetic_observations,
@@ -129,8 +130,10 @@ class PreprocessingRun(Run[PreprocessingRunConfig]):
             )
 
         with steps.step("Generating synthetic observations"):
+            # The ground truth is a fiber-angle field, and a unit fiber gives the same activation
+            # times in every parametrization, so the data do not depend on the inference's one.
             forward_map = EikonalParameterToSolutionMap(
-                mesh, basis_vectors, config.eikonal, config.interpolation
+                mesh, basis_vectors, config.eikonal, config.interpolation, AngleParametrization()
             )
             observed_vertex_indices, observed_activation_times = generate_synthetic_observations(
                 forward_map, ground_truth, config.observations

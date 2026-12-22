@@ -162,7 +162,9 @@ def _matern_correlation(distance: NDArray[np.float64], length: float) -> NDArray
     r"""Matérn ($\nu = 1$) correlation $r K_1(r)$, $r = \sqrt{8}\, d / \ell$."""
     scaled_distance = np.sqrt(8.0) * np.asarray(distance, dtype=np.float64) / length
     safe_distance = np.maximum(scaled_distance, 1e-12)
-    return np.where(scaled_distance > 1e-12, safe_distance * kv(1, safe_distance), 1.0)
+    # `nan` where the distance or the length is undefined (an empty bin, a failed fit), not one
+    at_zero_distance = np.where(np.isnan(scaled_distance), np.nan, 1.0)
+    return np.where(scaled_distance > 1e-12, safe_distance * kv(1, safe_distance), at_zero_distance)
 
 
 def _accumulate_axial_correlation_moments(

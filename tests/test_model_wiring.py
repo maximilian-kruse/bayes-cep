@@ -1,8 +1,9 @@
 """The wiring of the model: the pieces of the posterior agree with each other.
 
 The eikonal solver, the derivator and the SPDE prior are tested in their own libraries. What is
-tested here is how `bayes_cep` joins them: the fiber tensor, the cache of the derivative structures,
-the forward and the adjoint product of the map, and the assembled `LogPosterior`. The forward map
+tested here is how `bayes_cep` joins them: the cache of the derivative structures,
+the forward and the adjoint product of the map, and the assembled `LogPosterior`. The tests that
+take the `parametrization` fixture run once for each parametrization. The forward map
 runs in single precision, so the finite-difference checks use a step of `1e-2`, far above its
 resolution, and a relative tolerance of `1e-3`, which is the truncation error of the central
 difference at that step. The posterior check is only a wiring check of the sum of prior and
@@ -12,8 +13,8 @@ the one on the forward map.
 
 from typing import Any
 
-import jax.numpy as jnp
 import numpy as np
+import pytest
 import pyvista as pv
 from ls_bayesian.posterior.posterior import LogPosterior
 
@@ -22,38 +23,14 @@ from bayes_cep.model.eikonal_map import (
     EikonalParameterToSolutionMap,
     _DerivativeCache,
 )
+from bayes_cep.model.likelihood import LikelihoodSettings, build_activation_time_likelihood
+from bayes_cep.model.parametrization import FiberParametrization
 from bayes_cep.model.prior import PriorParameters, build_fiber_angle_prior
-from tests.helpers import (
-    LONGITUDINAL_VELOCITY,
-    TRANSVERSAL_VELOCITY,
-    build_fiber_tensor,
-)
+from tests.helpers import draw_smooth_parameter
 
 FINITE_DIFFERENCE_STEP = 1e-2
 FINITE_DIFFERENCE_RELATIVE_TOLERANCE = 1e-3
 STAND_IN: Any = object()  # the cache stores whatever it is given; no solver is needed to test it
-
-
-# ==================================================================================================
-def test_fiber_tensor_has_the_velocities_along_and_across_the_fiber() -> None:
-    angle = 0.7
-    tensor = np.asarray(build_fiber_tensor(1).assemble(jnp.array(0), jnp.array([angle])))
-
-    fiber = np.array([np.cos(angle), np.sin(angle), 0.0])
-    across = np.array([-np.sin(angle), np.cos(angle), 0.0])
-    np.testing.assert_allclose(fiber @ tensor @ fiber, 1 / LONGITUDINAL_VELOCITY**2, rtol=1e-5)
-    np.testing.assert_allclose(across @ tensor @ across, 1 / TRANSVERSAL_VELOCITY**2, rtol=1e-5)
-    np.testing.assert_allclose(fiber @ tensor @ across, 0.0, atol=1e-6)
-
-
-def test_fiber_tensor_is_the_same_for_angles_a_half_turn_apart() -> None:
-    tensor = build_fiber_tensor(1)
-
-    np.testing.assert_allclose(
-        np.asarray(tensor.assemble(jnp.array(0), jnp.array([0.4 + np.pi]))),
-        np.asarray(tensor.assemble(jnp.array(0), jnp.array([0.4]))),
-        atol=1e-6,
-    )
 
 
 # ==================================================================================================
@@ -90,13 +67,15 @@ def test_cache_drops_the_least_recently_used_entry() -> None:
 # ==================================================================================================
 def test_jacobian_vector_product_is_the_transpose_of_the_gradient(
     forward_map: EikonalParameterToSolutionMap,
+    parametrization: FiberParametrization,
     square_mesh: pv.UnstructuredGrid,
     rng: np.random.Generator,
 ) -> None:
     """The forward and the adjoint solve share one cached factorization."""
-    parameter = rng.uniform(0.2, 1.0, square_mesh.n_points)
+    parameter = draw_smooth_parameter(parametrization, square_mesh.n_points, rng)
     solution = forward_map.evaluate_forward(parameter)
-    direction, adjoint = rng.normal(size=(2, square_mesh.n_points))
+    direction = rng.normal(size=parameter.size)
+    adjoint = rng.normal(size=square_mesh.n_points)
 
     product = forward_map.evaluate_jacobian_vector_product(solution, parameter, direction)
     gradient = forward_map.evaluate_gradient(solution, parameter, adjoint)
@@ -106,12 +85,14 @@ def test_jacobian_vector_product_is_the_transpose_of_the_gradient(
 
 def test_gradient_of_the_forward_map_matches_finite_differences(
     forward_map: EikonalParameterToSolutionMap,
+    parametrization: FiberParametrization,
     square_mesh: pv.UnstructuredGrid,
     rng: np.random.Generator,
 ) -> None:
-    parameter = rng.uniform(0.2, 1.0, square_mesh.n_points)
+    parameter = draw_smooth_parameter(parametrization, square_mesh.n_points, rng)
     solution = forward_map.evaluate_forward(parameter)
-    direction, adjoint = rng.normal(size=(2, square_mesh.n_points))
+    direction = rng.normal(size=parameter.size)
+    adjoint = rng.normal(size=square_mesh.n_points)
     step = FINITE_DIFFERENCE_STEP
 
     gradient = forward_map.evaluate_gradient(solution, parameter, adjoint)
@@ -140,10 +121,13 @@ def test_prior_returns_its_mean_in_the_vertex_order_of_the_mesh(
 
 
 def test_posterior_gradient_matches_finite_differences(
-    log_posterior: LogPosterior, square_mesh: pv.UnstructuredGrid, rng: np.random.Generator
+    log_posterior: LogPosterior,
+    parametrization: FiberParametrization,
+    square_mesh: pv.UnstructuredGrid,
+    rng: np.random.Generator,
 ) -> None:
-    parameter = rng.uniform(0.3, 0.9, square_mesh.n_points)
-    direction = rng.normal(size=square_mesh.n_points)
+    parameter = draw_smooth_parameter(parametrization, square_mesh.n_points, rng)
+    direction = rng.normal(size=parameter.size)
     step = FINITE_DIFFERENCE_STEP
 
     gradient = log_posterior.evaluate_gradient(parameter)
@@ -155,3 +139,33 @@ def test_posterior_gradient_matches_finite_differences(
     np.testing.assert_allclose(
         direction @ gradient, finite_difference, rtol=FINITE_DIFFERENCE_RELATIVE_TOLERANCE
     )
+
+
+# ==================================================================================================
+def test_likelihood_is_zero_at_the_data_and_weights_the_residuals_by_the_noise_variance() -> None:
+    """Observed vertices only: `J = 1/2 sum r^2 / sigma^2` over the residuals `r` at them."""
+    settings = LikelihoodSettings(
+        observed_vertex_indices=np.array([1, 3]),
+        data_vector=np.array([2.0, 4.0]),
+        noise_variance=0.25,
+    )
+    likelihood = build_activation_time_likelihood(settings, num_vertices=5)
+    solution = np.array([9.0, 2.0, 9.0, 4.0, 9.0])  # equal to the data where it is observed
+
+    shifted = solution + np.array([5.0, 0.5, 5.0, -1.0, 5.0])
+
+    assert likelihood.evaluate_cost(solution) == 0.0
+    np.testing.assert_allclose(
+        likelihood.evaluate_cost(shifted), 0.5 * (0.5**2 + (-1.0) ** 2) / 0.25, rtol=1e-12
+    )
+
+
+def test_likelihood_rejects_a_vertex_observed_twice_and_data_of_the_wrong_length() -> None:
+    with pytest.raises(ValueError):
+        build_activation_time_likelihood(
+            LikelihoodSettings(np.array([1, 1]), np.array([2.0, 4.0]), 0.25), num_vertices=5
+        )
+    with pytest.raises(ValueError):
+        build_activation_time_likelihood(
+            LikelihoodSettings(np.array([1, 3]), np.array([2.0]), 0.25), num_vertices=5
+        )

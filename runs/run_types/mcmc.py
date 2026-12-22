@@ -16,30 +16,33 @@ reproduce its eigenvectors across machines, so chains that compute it themselves
 by slightly different approximations.
 
 After the sampling, the posterior summary and the chain diagnostics are computed by streaming over
-the Zarr store: the axial posterior mean and standard deviation, the effective sample size and
-autocorrelation time of every vertex, and trace and autocorrelation of the vertices chosen in the
-configuration. The report only plots these results.
+the Zarr store of the fiber angles on the simplices (`angle_samples.zarr`), which the
+parametrization reads from the chain of the parameter after the sampling, interpolated to the
+simplices (`compute_simplex_fiber_angles`). They are the axial posterior mean and standard
+deviation, the effective sample size and autocorrelation time of every simplex, and trace and
+autocorrelation of the simplices chosen in the configuration. The report only plots these results.
 
-The vertices with the smallest effective sample size are the ones that decide whether the chain
+The simplices with the smallest effective sample size are the ones that decide whether the chain
 has sampled long enough: their traces are saved and plotted next to those of the configured
-vertices. With a stored Laplace approximation the report also compares the posterior standard
+simplices. With a stored Laplace approximation the report also compares the posterior standard
 deviation of the chain with that of the approximation.
 
 Classes:
-    ChainDiagnosticsSettings: Burn-in and the vertices to plot traces of.
+    ChainDiagnosticsSettings: Burn-in and the simplices to plot traces of.
     ComputedLaplaceApproximation: The Laplace approximation computed in the run.
     StoredLaplaceApproximation: The Laplace approximation of a finished Laplace run.
     LaplaceSampleInitialState: Start the chain at a draw from the approximation.
     McmcRunConfig: Which posterior to sample, and with which sampler.
-    PosteriorSummary: The axial posterior mean and standard deviation per vertex.
+    PosteriorSummary: The axial posterior mean and standard deviation per simplex.
     ChainDiagnostics: The arrays of the chain diagnostics.
-    WorstComponents: The vertices with the smallest effective sample size and their traces.
+    WorstComponents: The simplices with the smallest effective sample size and their traces.
     McmcRun: The MCMC run.
 
 Functions:
+    compute_simplex_angle_chain: The chain of fiber angles on the simplices of a parameter chain.
     compute_posterior_summary: The axial posterior mean and standard deviation of a chain.
     compute_chain_diagnostics: The diagnostics of a chain.
-    compute_worst_components: The vertices of the smallest effective sample size, with traces.
+    compute_worst_components: The simplices of the smallest effective sample size, with traces.
     compute_standard_deviation_ratio: The standard deviation of the chain over a reference one.
 """
 
@@ -53,6 +56,8 @@ from typing import ClassVar, override
 
 import numpy as np
 import pyvista as pv
+import scipy.sparse as sp
+import zarr
 from ls_bayesian.common.logging import BaseLogger, LoggerSettings
 from ls_bayesian.mcmc.sampler import SamplerSettings
 from ls_bayesian.mcmc.storage import SampleArray, ZarrStorage, read_columns
@@ -70,12 +75,15 @@ from bayes_cep.mcmc.diagnostics import (
 from bayes_cep.mcmc.initial_state import ChainStateInitialGuess
 from bayes_cep.mcmc.measures import LowRankGaussianMeasure
 from bayes_cep.mesh.io import load_pyvista_mesh
+from bayes_cep.model.parametrization import FiberParametrization, compute_simplex_fiber_angles
 from bayes_cep.optimization.initial_guess import (
     FileInitialGuess,
     PriorMeanInitialGuess,
     PriorSampleInitialGuess,
 )
-from bayes_cep.statistics.axial_error_metrics import compute_absolute_axial_error_degrees
+from bayes_cep.statistics.axial_error_metrics import (
+    compute_absolute_axial_error_degrees,
+)
 from bayes_cep.statistics.axial_statistics import (
     compute_axial_data_diff,
     compute_axial_mean_and_std,
@@ -93,9 +101,11 @@ from runs.shared.mcmc_approximation import (
     StoredLaplaceApproximation,
 )
 from runs.shared.posterior_summary import (
+    ERROR_AGAINST_STD_PLOT_FILE_NAME,
     PosteriorSummary,
+    SimplexGroundTruth,
     plot_axial_posterior_summary,
-    split_at_observed_vertices,
+    plot_error_against_standard_deviation,
 )
 from runs.shared.preprocessed_data import PreprocessedData
 from runs.shared.records import ArrayRecord, describe_array
@@ -111,6 +121,7 @@ STANDARD_DEVIATION_RATIO_MAP_PLOT_FILE_NAME = "std_ratio_map.pdf"
 STANDARD_DEVIATION_RATIO_HISTOGRAM_PLOT_FILE_NAME = "std_ratio_histogram.pdf"
 AUTOCORRELATION_PLOT_FILE_NAME = "autocorrelation.pdf"
 SAMPLER_LOG_FILE_NAME = "sampler.log"
+ANGLE_SAMPLE_STORE_NAME = "angle_samples.zarr"
 
 
 # ==================================================================================================
@@ -121,10 +132,10 @@ class ChainDiagnosticsSettings:
     Attributes:
         burn_in (int): Number of leading samples discarded from all diagnostics. The traces still
             show the whole chain, with the burn-in marked.
-        plotted_components (tuple[int, ...]): Vertices whose trace and autocorrelation function
+        plotted_components (tuple[int, ...]): Simplices whose trace and autocorrelation function
             are plotted: none (`()`), one or several. The effective sample size is always computed
-            for all vertices.
-        num_worst_components (int): Number of vertices of the smallest effective sample size whose
+            for all simplices.
+        num_worst_components (int): Number of simplices of the smallest effective sample size whose
             traces are saved and plotted, at least 1.
     """
 
@@ -150,12 +161,12 @@ class ChainDiagnosticsSettings:
 # ==================================================================================================
 @dataclass(frozen=True)
 class WorstComponents(ArrayRecord):
-    """The vertices of the smallest effective sample size and their chains.
+    """The simplices of the smallest effective sample size and their chains.
 
     Attributes:
-        indices (np.ndarray): The vertices, by increasing effective sample size, shape
+        indices (np.ndarray): The simplices, by increasing effective sample size, shape
             `(num_components,)`.
-        traces (np.ndarray): Angle chain [rad] of these vertices over the whole chain, shape
+        traces (np.ndarray): Angle chain [rad] of these simplices over the whole chain, shape
             `(num_samples, num_components)`.
     """
 
@@ -178,7 +189,7 @@ class McmcRunConfig(RunConfig):
         initial_state (PriorMeanInitialGuess | PriorSampleInitialGuess | FileInitialGuess |
             ChainStateInitialGuess | LaplaceSampleInitialState): Where the chain starts: the prior
             mean, a draw from the prior (its own seed, which must differ from that of a synthetic
-            ground truth of the same prior), the `.npy` file of a state, one angle [rad] per
+            ground truth of the same prior), the `.npy` file of a state, a parameter vector per
             vertex (e.g. `map_estimate.npy` of a MAP run of the same problem), a state of a stored
             chain of the same posterior (e.g. the last one), or a draw from the approximation.
         sampler (PcnSettings | MalaSettings | HmcSettings): The sampling algorithm (by the type of
@@ -186,8 +197,8 @@ class McmcRunConfig(RunConfig):
         approximation (ComputedLaplaceApproximation | StoredLaplaceApproximation | None): Gaussian
             approximation of the posterior that proposes (pCN) or preconditions (MALA, HMC), or
             `None` for the prior.
-        diagnostics (ChainDiagnosticsSettings): Burn-in, plotted vertices and number of worst
-            vertices of the chain diagnostics.
+        diagnostics (ChainDiagnosticsSettings): Burn-in, plotted simplices and number of worst
+            simplices of the chain diagnostics.
         num_samples (int): Number of samples of the chain.
         seed (int): Random seed of the chain.
         log_interval (int): Number of samples between two rows of the progress table.
@@ -219,10 +230,10 @@ class ChainDiagnostics(ArrayRecord):
     """The arrays of the chain diagnostics.
 
     Attributes:
-        effective_sample_size (np.ndarray): Split-chain effective sample size per vertex, shape
-            `(num_vertices,)`; the number of samples for a constant vertex.
-        component_indices (np.ndarray): The plotted vertices, shape `(num_components,)`.
-        component_traces (np.ndarray): Angle samples [rad] of these vertices over the whole chain,
+        effective_sample_size (np.ndarray): Split-chain effective sample size per simplex, shape
+            `(num_simplices,)`; the number of samples for a constant simplex.
+        component_indices (np.ndarray): The plotted simplices, shape `(num_components,)`.
+        component_traces (np.ndarray): Angle samples [rad] of these simplices over the whole chain,
             shape `(num_samples, num_components)`.
         component_autocorrelation (np.ndarray): Axial autocorrelation after the burn-in, shape
             `(num_lags, num_components)`, all lags of a half-chain.
@@ -248,26 +259,31 @@ class McmcRun(Run[McmcRunConfig]):
     config_type = McmcRunConfig
     outputs = {
         SAMPLE_STORE_NAME: "MCMC chain (zarr store, one sample per row).",
+        ANGLE_SAMPLE_STORE_NAME: "The fiber angles [rad] of the chain on the simplices (zarr "
+        "store), read from the interpolated parameter by the parametrization.",
         **PosteriorSummary.describe_files(
             {
-                "axial_mean": "Axial posterior mean angle [rad] per vertex, after the burn-in.",
-                "axial_std": "Axial posterior standard deviation [rad] per vertex "
+                "axial_mean": "Axial posterior mean angle [rad] per simplex, after the burn-in.",
+                "axial_std": "Axial posterior standard deviation [rad] per simplex "
                 "(sqrt(-2 ln(R))/2, with R the length of the mean resultant of the doubled "
                 "angles), after the burn-in.",
             }
         ),
+        **SimplexGroundTruth.describe_files(
+            {"angles": "The ground-truth fiber angle [rad] per simplex, as an estimate is read."}
+        ),
         **ChainDiagnostics.describe_files(
             {
-                "effective_sample_size": "Split-chain effective sample size per vertex.",
-                "component_indices": "Vertices of the trace and autocorrelation plots.",
-                "component_traces": "Angle chain of these vertices.",
-                "component_autocorrelation": "Axial autocorrelation of these vertices.",
+                "effective_sample_size": "Split-chain effective sample size per simplex.",
+                "component_indices": "Simplices of the trace and autocorrelation plots.",
+                "component_traces": "Angle chain of these simplices.",
+                "component_autocorrelation": "Axial autocorrelation of these simplices.",
             }
         ),
         **WorstComponents.describe_files(
             {
-                "indices": "Vertices of the smallest effective sample size, smallest first.",
-                "traces": "Angle chain of these vertices.",
+                "indices": "Simplices of the smallest effective sample size, smallest first.",
+                "traces": "Angle chain of these simplices.",
             }
         ),
         **LaplaceSpectrum.describe_files(
@@ -305,12 +321,12 @@ class McmcRun(Run[McmcRunConfig]):
         metrics = directory.read_metrics()
         diagnostics = ChainDiagnostics.load(results)
         summary = PosteriorSummary.load(results)
-        data = PreprocessedData.load(self.project.resolve_path(self.config.problem.data_dir))
+        ground_truth = SimplexGroundTruth.load(results).angles
         mesh = load_pyvista_mesh(self.project.resolve_path(self.config.problem.mesh_path))
 
-        self._plot_posterior(mesh, data, summary, metrics, plots)
+        self._plot_posterior(mesh, ground_truth, summary, metrics, plots)
         self._plot_chain_diagnostics(mesh, diagnostics, metrics, plots)
-        self._plot_violins(summary, diagnostics, data, plots / VIOLINS_PLOT_FILE_NAME)
+        self._plot_violins(summary, diagnostics, ground_truth, plots / VIOLINS_PLOT_FILE_NAME)
         worst = WorstComponents.load(results)
         self._plot_traces(worst.indices, worst.traces, plots / WORST_TRACES_PLOT_FILE_NAME)
         self._plot_configured_components(diagnostics, plots)
@@ -318,16 +334,16 @@ class McmcRun(Run[McmcRunConfig]):
     def _plot_posterior(
         self,
         mesh: pv.DataSet,
-        data: PreprocessedData,
+        ground_truth: np.ndarray,
         summary: PosteriorSummary,
         metrics: Metrics,
         plots: Path,
     ) -> None:
-        """The posterior mean and standard deviation, and the standard deviation against that of a
-        stored Laplace approximation."""
+        """The posterior mean and standard deviation, the error against the standard deviation and
+        the standard deviation against that of a stored Laplace approximation."""
         plot_axial_posterior_summary(
             mesh,
-            data.ground_truth,
+            ground_truth,
             summary,
             plots,
             mean_title="Posterior mean",
@@ -335,6 +351,9 @@ class McmcRun(Run[McmcRunConfig]):
             std_title="Axial posterior standard deviation, mean "
             f"{metrics['posterior_std_mean_deg']:.3g} deg",
             std_file_name=POSTERIOR_STD_PLOT_FILE_NAME,
+        )
+        plot_error_against_standard_deviation(
+            summary, ground_truth, plots / ERROR_AGAINST_STD_PLOT_FILE_NAME
         )
         self._plot_standard_deviation_ratio(mesh, summary, plots)
 
@@ -353,7 +372,7 @@ class McmcRun(Run[McmcRunConfig]):
         )
 
     def _plot_configured_components(self, diagnostics: ChainDiagnostics, plots: Path) -> None:
-        """The traces and the autocorrelation of the vertices of the configuration, if any."""
+        """The traces and the autocorrelation of the simplices of the configuration, if any."""
         if diagnostics.component_indices.size == 0:
             return
         self._plot_traces(
@@ -380,45 +399,25 @@ class McmcRun(Run[McmcRunConfig]):
     def _plot_violins(
         summary: PosteriorSummary,
         diagnostics: ChainDiagnostics,
-        data: PreprocessedData,
+        ground_truth: np.ndarray,
         path: Path,
     ) -> None:
-        """Violins over the vertices, observed and unobserved ones side by side: the effective
-        sample size, and the absolute axial error of the posterior mean against the prior mean
-        (the baseline)."""
-        observed_vertices = data.observed_vertex_indices
-        ess_observed, ess_unobserved = split_at_observed_vertices(
-            diagnostics.effective_sample_size, observed_vertices
+        """Violins over the simplices: the effective sample size, and the absolute axial error of
+        the posterior mean against the ground truth."""
+        posterior_mean_error = compute_absolute_axial_error_degrees(
+            compute_axial_data_diff(summary.axial_mean, ground_truth)
         )
-        errors = {
-            "Prior mean": data.prior_mean,
-            "Posterior mean": summary.axial_mean,
-        }
-        error_degrees = [
-            compute_absolute_axial_error_degrees(
-                compute_axial_data_diff(estimate, data.ground_truth)
-            )
-            for estimate in errors.values()
-        ]
-        split_errors = [
-            split_at_observed_vertices(error, observed_vertices) for error in error_degrees
-        ]
-        series_labels = ("Observed", "Unobserved")
         panels = [
             ViolinPanel(
-                [ess_observed],
+                [diagnostics.effective_sample_size],
                 ["Chain"],
-                second_values=[ess_unobserved],
-                series_labels=series_labels,
                 y_label="Effective sample size",
                 title="Effective sample size",
                 y_scale="log",
             ),
             ViolinPanel(
-                [observed for observed, _ in split_errors],
-                list(errors),
-                second_values=[unobserved for _, unobserved in split_errors],
-                series_labels=series_labels,
+                [posterior_mean_error],
+                ["Posterior mean"],
                 y_label=plot_labels.ABSOLUTE_AXIAL_ERROR,
                 title="Axial error",
                 lower_bound=0.0,
@@ -428,7 +427,7 @@ class McmcRun(Run[McmcRunConfig]):
         plot_panels(panels, path, max_num_columns=2, panel_size=(5.0, 4.5))
 
     def _plot_traces(self, indices: np.ndarray, traces: np.ndarray, path: Path) -> None:
-        """One panel per vertex: its chain over all samples, with the end of the burn-in."""
+        """One panel per simplex: its chain over all samples, with the end of the burn-in."""
         sample_indices = np.arange(traces.shape[0], dtype=np.float64)
         burn_in_line = {"End of burn-in": float(self.config.diagnostics.burn_in)}
         panels = [
@@ -495,7 +494,7 @@ class McmcRun(Run[McmcRunConfig]):
 
         with steps.step(f"Building the initial state ({type(config.initial_state).__name__})"):
             initial_state = self._build_initial_state(log_posterior, approximation)
-        logger.info(f"      {describe_array('initial state [rad]', initial_state)}")
+        logger.info(f"      {describe_array('initial state', initial_state)}")
 
         mcmc_builder = MCMCBuilder(
             config.sampler,
@@ -525,9 +524,16 @@ class McmcRun(Run[McmcRunConfig]):
         logger.info(f"      final acceptance rate: {acceptance_rate:.3f}")
 
         with steps.step("Computing the posterior summary"):
-            chain = ZarrStorage.open_samples(directory.results_path / SAMPLE_STORE_NAME)
+            parameter_chain = ZarrStorage.open_samples(directory.results_path / SAMPLE_STORE_NAME)
+            chain = compute_simplex_angle_chain(
+                parameter_chain,
+                config.problem.parametrization,
+                assembled.vertex_to_simplex_matrix,
+                directory.results_path / ANGLE_SAMPLE_STORE_NAME,
+            )
             summary = compute_posterior_summary(chain, config.diagnostics.burn_in, chain.chunks[0])
             summary.save(directory.results_path)
+            SimplexGroundTruth(assembled.ground_truth_simplex_angles).save(directory.results_path)
         posterior_std_degrees = np.degrees(summary.axial_std)
         logger.info(f"      {describe_array('axial posterior std [deg]', posterior_std_degrees)}")
         with steps.step("Computing the chain diagnostics"):
@@ -560,7 +566,7 @@ class McmcRun(Run[McmcRunConfig]):
     def _build_initial_state(
         self, log_posterior: LogPosterior, approximation: LowRankGaussianMeasure | None
     ) -> NDArray[np.float64]:
-        """Build the state the chain starts at, one angle [rad] per vertex."""
+        """Build the state the chain starts at, a parameter vector."""
         initial_state = self.config.initial_state
         match initial_state:
             case LaplaceSampleInitialState():
@@ -577,13 +583,55 @@ class McmcRun(Run[McmcRunConfig]):
         return initial_state.build(log_posterior.prior)
 
 
+def compute_simplex_angle_chain(
+    parameter_chain: zarr.Array,
+    parametrization: FiberParametrization,
+    vertex_to_simplex_matrix: sp.csr_array,
+    store_path: Path,
+) -> zarr.Array:
+    """The chain of fiber angles on the simplices of a chain of parameter vectors.
+
+    The parameter is interpolated to the simplices and read as angles there by the parametrization
+    (`compute_simplex_fiber_angles`), block by block (the chain never has to fit in memory), into a
+    new Zarr store with the chunks of the chain along the samples, so that the diagnostics, which
+    read the angles of a block of simplices over all samples, work unchanged.
+
+    Args:
+        parameter_chain (zarr.Array): The samples of the parameter, shape
+            `(num_samples, num_components * num_vertices)`.
+        parametrization (FiberParametrization): Reads the angles from the parameter.
+        vertex_to_simplex_matrix (sp.csr_array): Interpolation of one component from the vertices
+            to the simplices, shape `(num_simplices, num_vertices)`.
+        store_path (Path): Directory of the new store.
+
+    Returns:
+        zarr.Array: The angles [rad], shape `(num_samples, num_simplices)`.
+    """
+    num_samples = parameter_chain.shape[0]
+    num_simplices = vertex_to_simplex_matrix.shape[0]
+    sample_chunk = parameter_chain.chunks[0]
+    angle_chain = zarr.create_array(
+        store=store_path,
+        shape=(num_samples, num_simplices),
+        chunks=(sample_chunk, min(parameter_chain.chunks[1], num_simplices)),
+        dtype=np.float64,
+    )
+    for first in range(0, num_samples, sample_chunk):
+        angle_chain[first : first + sample_chunk] = compute_simplex_fiber_angles(
+            np.asarray(parameter_chain[first : first + sample_chunk], dtype=np.float64),
+            parametrization,
+            vertex_to_simplex_matrix,
+        )
+    return angle_chain
+
+
 def compute_posterior_summary(
     chain: SampleArray, burn_in: int, block_size: int
 ) -> PosteriorSummary:
     """Stream over a chain for the axial mean and standard deviation.
 
     Args:
-        chain (SampleArray): Angle samples [rad], shape `(num_samples, num_vertices)`, in memory or
+        chain (SampleArray): Angle samples [rad], shape `(num_samples, num_simplices)`, in memory or
             a Zarr array.
         burn_in (int): Number of leading samples discarded.
         block_size (int): Number of samples read at once; the chunk size of a Zarr array.
@@ -600,24 +648,24 @@ def compute_posterior_summary(
 def compute_chain_diagnostics(
     chain: SampleArray, settings: ChainDiagnosticsSettings
 ) -> ChainDiagnostics:
-    """Stream over a chain for the effective sample size of all vertices; the configured vertices
+    """Stream over a chain for the effective sample size of all simplices; the configured simplices
     are read into memory for their trace and autocorrelation.
 
     Args:
-        chain (SampleArray): Angle samples [rad], shape `(num_samples, num_vertices)`.
-        settings (ChainDiagnosticsSettings): Burn-in and plotted vertices.
+        chain (SampleArray): Angle samples [rad], shape `(num_samples, num_simplices)`.
+        settings (ChainDiagnosticsSettings): Burn-in and plotted simplices.
 
     Returns:
         ChainDiagnostics: The diagnostics.
 
     Raises:
-        ValueError: If a plotted vertex is not a vertex of the chain.
+        ValueError: If a plotted simplex is not a simplex of the chain.
     """
-    num_vertices = chain.shape[1]
-    if any(index >= num_vertices for index in settings.plotted_components):
+    num_simplices = chain.shape[1]
+    if any(index >= num_simplices for index in settings.plotted_components):
         raise ValueError(
             f"plotted_components {settings.plotted_components} must be smaller than the "
-            f"number of vertices {num_vertices}."
+            f"number of simplices {num_simplices}."
         )
     indices = np.array(settings.plotted_components, dtype=np.int64)
     effective_sample_size = compute_axial_effective_sample_size([chain], burn_in=settings.burn_in)
@@ -639,29 +687,29 @@ def compute_chain_diagnostics(
 def compute_worst_components(
     chain: SampleArray, effective_sample_size: NDArray[np.float64], num_components: int
 ) -> WorstComponents:
-    """The vertices of the smallest effective sample size, with their whole chains.
+    """The simplices of the smallest effective sample size, with their whole chains.
 
     Args:
-        chain (SampleArray): Angle samples [rad], shape `(num_samples, num_vertices)`.
-        effective_sample_size (np.ndarray): Effective sample size per vertex, shape
-            `(num_vertices,)`; a vertex without a defined value (`nan`) comes last.
-        num_components (int): Number of vertices, at most the number of vertices of the chain.
+        chain (SampleArray): Angle samples [rad], shape `(num_samples, num_simplices)`.
+        effective_sample_size (np.ndarray): Effective sample size per simplex, shape
+            `(num_simplices,)`; a simplex without a defined value (`nan`) comes last.
+        num_components (int): Number of simplices, at most the number of simplices of the chain.
 
     Returns:
-        WorstComponents: The vertices by increasing effective sample size, and their chains.
+        WorstComponents: The simplices by increasing effective sample size, and their chains.
 
     Raises:
-        ValueError: If `num_components` is not in `[1, num_vertices]` or the effective sample size
-            has not one entry per vertex.
+        ValueError: If `num_components` is not in `[1, num_simplices]` or the effective sample size
+            has not one entry per simplex.
     """
-    num_vertices = chain.shape[1]
-    if effective_sample_size.shape != (num_vertices,):
+    num_simplices = chain.shape[1]
+    if effective_sample_size.shape != (num_simplices,):
         raise ValueError(
             f"The effective sample size has shape {effective_sample_size.shape}, the chain "
-            f"{num_vertices} vertices."
+            f"{num_simplices} simplices."
         )
-    if not 1 <= num_components <= num_vertices:
-        raise ValueError(f"num_components must be in [1, {num_vertices}], got {num_components}.")
+    if not 1 <= num_components <= num_simplices:
+        raise ValueError(f"num_components must be in [1, {num_simplices}], got {num_components}.")
     indices = np.argsort(effective_sample_size, kind="stable")[:num_components].astype(np.int64)
     return WorstComponents(indices=indices, traces=np.asarray(read_columns(chain, 0, indices)))
 
@@ -669,15 +717,15 @@ def compute_worst_components(
 def compute_standard_deviation_ratio(
     standard_deviation: NDArray[np.float64], reference_standard_deviation: NDArray[np.float64]
 ) -> NDArray[np.float64]:
-    """The standard deviation per vertex over a reference one, `nan` where that is zero.
+    """The standard deviation per simplex over a reference one, `nan` where that is zero.
 
     Args:
-        standard_deviation (np.ndarray): E.g. that of a chain, shape `(num_vertices,)`.
+        standard_deviation (np.ndarray): E.g. that of a chain, shape `(num_simplices,)`.
         reference_standard_deviation (np.ndarray): E.g. that of the Laplace approximation, same
             shape.
 
     Returns:
-        np.ndarray: The ratio, shape `(num_vertices,)`.
+        np.ndarray: The ratio, shape `(num_simplices,)`.
 
     Raises:
         ValueError: If the shapes differ.

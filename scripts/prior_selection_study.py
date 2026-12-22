@@ -98,6 +98,7 @@ class Selection:
 
 EVIDENCE = Selection("evidence", "Log evidence", "Mean relative log evidence")
 CROSS_VALIDATION = Selection("cross_validation", "Cross-validation score", "Mean relative CV score")
+SKILL_COLUMN = "skill_score"
 
 
 def main() -> None:
@@ -107,7 +108,7 @@ def main() -> None:
     runs = _keep_best_start(
         read_done_runs(
             map_study,
-            frozenset({DATA_DIR_COLUMN, KAPPA_COLUMN, TAU_COLUMN, "loss_final", "skill_score"}),
+            frozenset({DATA_DIR_COLUMN, KAPPA_COLUMN, TAU_COLUMN, "loss_final", SKILL_COLUMN}),
         )
     )
     infos = {
@@ -211,7 +212,7 @@ def _average_over_data_sets(frame: pd.DataFrame, column: str) -> pd.DataFrame:
 
 def _write_known_truth(runs: pd.DataFrame, output_dir: Path) -> None:
     """Average the skill and the error over the data sets and write them."""
-    skill = _average_over_data_sets(runs, "skill_score")
+    skill = _average_over_data_sets(runs, SKILL_COLUMN)
     error = _average_over_data_sets(runs, "error_mean_deg")
     table = skill.merge(error, on=[KAPPA_COLUMN, TAU_COLUMN], suffixes=("_skill", "_error"))
     table = table.rename(
@@ -334,14 +335,12 @@ def _validate_data_set(data_set: str, runs: pd.DataFrame) -> dict[str, object] |
     Pairs without a finite score or skill are left out. Returns `None`, with a message, if fewer
     than three pairs remain.
     """
-    runs = runs[np.isfinite(runs["score"]) & np.isfinite(runs["skill_score"])].reset_index(
-        drop=True
-    )
+    runs = runs[np.isfinite(runs["score"]) & np.isfinite(runs[SKILL_COLUMN])].reset_index(drop=True)
     if len(runs) < 3:
         print(f"Skipped the validation of {data_set}: fewer than 3 pairs with a finite skill")
         return None
     result = validate_selection(
-        runs["score"].to_numpy(dtype=float), runs["skill_score"].to_numpy(dtype=float)
+        runs["score"].to_numpy(dtype=float), runs[SKILL_COLUMN].to_numpy(dtype=float)
     )
     selected_run, skill_run = runs.loc[result.selected_index], runs.loc[result.skill_index]
     return {
@@ -350,8 +349,8 @@ def _validate_data_set(data_set: str, runs: pd.DataFrame) -> dict[str, object] |
         "selected_tau": selected_run[TAU_COLUMN],
         "skill_kappa": skill_run[KAPPA_COLUMN],
         "skill_tau": skill_run[TAU_COLUMN],
-        "skill_at_selected_pair": selected_run["skill_score"],
-        "best_skill": skill_run["skill_score"],
+        "skill_at_selected_pair": selected_run[SKILL_COLUMN],
+        "best_skill": skill_run[SKILL_COLUMN],
         "regret": result.regret,
         "rank_correlation": result.rank_correlation,
     }

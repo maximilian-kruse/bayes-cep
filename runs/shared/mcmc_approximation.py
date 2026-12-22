@@ -20,7 +20,7 @@ from numpy.typing import NDArray
 from pystuds.run import Metrics, StepReporter
 
 from bayes_cep.mcmc.measures import LowRankGaussianMeasure
-from bayes_cep.model.prior_view import PriorGaussianView
+from bayes_cep.model.prior import PriorGaussianView
 from runs.shared.laplace_eigenpairs import (
     EIGENVALUES_FILE_NAME,
     EIGENVECTORS_FILE_NAME,
@@ -56,7 +56,7 @@ class ComputedLaplaceApproximation:
 
     Attributes:
         laplace (LaplaceEigenproblemSettings): Eigensolver and rank of the approximation.
-        map_estimate_path (Path): `.npy` file with the MAP estimate, one angle [rad] per vertex,
+        map_estimate_path (Path): `.npy` file with the MAP estimate, a parameter vector,
             e.g. the `map_estimate.npy` of a MAP run of the same problem. The Hessian is evaluated
             and the approximation centered there.
     """
@@ -77,7 +77,7 @@ class ComputedLaplaceApproximation:
     ) -> ApproximationBuild:
         """Evaluate the Hessian at the MAP estimate and compute its eigenpairs."""
         map_estimate = np.load(resolve_path(self.map_estimate_path))
-        logger.info(f"      {describe_array('MAP estimate [rad]', map_estimate)}")
+        logger.info(f"      {describe_array('MAP estimate', map_estimate)}")
         approximation, seconds = self.laplace.compute_approximation(
             log_posterior, map_estimate, steps, logger
         )
@@ -128,20 +128,20 @@ class StoredLaplaceApproximation:
         """Read the eigenpairs and wrap them with the prior of the posterior.
 
         Raises:
-            ValueError: If the eigenvectors or the MAP estimate do not have one entry per vertex.
+            ValueError: If the eigenvectors or the MAP estimate do not have one entry per parameter.
         """
         prior = log_posterior.prior
         map_estimate = np.load(resolve_path(self.map_estimate_path))
-        logger.info(f"      {describe_array('MAP estimate [rad]', map_estimate)}")
+        logger.info(f"      {describe_array('MAP estimate', map_estimate)}")
         laplace_directory = resolve_path(self.laplace_path)
         with steps.step(f"Loading the Laplace approximation from {self.laplace_path}"):
             eigenvalues = np.load(laplace_directory / EIGENVALUES_FILE_NAME)
             eigenvectors = np.load(laplace_directory / EIGENVECTORS_FILE_NAME)
-        num_vertices = prior.mean_vector.shape[0]
-        if eigenvectors.shape[0] != num_vertices or map_estimate.shape != (num_vertices,):
+        num_parameters = prior.mean_vector.shape[0]
+        if eigenvectors.shape[0] != num_parameters or map_estimate.shape != (num_parameters,):
             raise ValueError(
-                f"The Laplace approximation has {eigenvectors.shape[0]} vertices and the MAP "
-                f"estimate {map_estimate.shape[0]}, the posterior {num_vertices}."
+                f"The Laplace approximation has {eigenvectors.shape[0]} parameters and the MAP "
+                f"estimate {map_estimate.shape[0]}, the posterior {num_parameters}."
             )
         gaussian = LowRankGaussian(
             PriorGaussianView(prior),

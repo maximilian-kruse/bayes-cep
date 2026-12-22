@@ -104,9 +104,9 @@ SLURM job array.
   `pixi run python scripts/<name>.py`: `map_study.py`, `laplace_study.py`, `mcmc_study.py`,
   `prior_selection_study.py` (needs `problem.data_dir`, `problem.prior.kappa`/`tau` swept),
   `moment_fit_study.py`. Details: `docs/guide/runs-and-studies.md`.
-- Notebooks (`notebooks/`) are for demonstration: `map`, `map_smoothed_field`, `laplace`, `mcmc`,
-  `prior_calibration`, `prior_exploration`, `forward_map`, `data_preprocessing`, `uac_transfer`,
-  `synthetic_ground_truth`. What they save (MAP estimate, Laplace eigenpairs, MCMC chain, moment
+- Notebooks (`notebooks/`) are for demonstration: `map`, `map_smoothed_field`, `laplace`,
+  `laplace_smoothed_field`, `mcmc`, `prior_calibration`, `prior_exploration`, `forward_map`,
+  `data_preprocessing`, `uac_transfer`, `synthetic_ground_truth`. What they save (MAP estimate, Laplace eigenpairs, MCMC chain, moment
   fits, ground truth, preprocessed fields, UACs, transferred fibers) gets a provenance record
   next to it (`bayes_cep.provenance`: `write_provenance`, `find_differences_to_provenance`),
   compared on loading; they save no other data. Flags: `SAVE_MAP`/`LOAD_SAVED_MAP`,

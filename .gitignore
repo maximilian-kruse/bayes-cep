@@ -233,3 +233,7 @@ data/mcmc/samples.zarr/
 docs/_build/
 docs/api/generated/
 docs/notebooks/
+
+# Eigenvectors of saved Laplace approximations (over GitHub's file size limit; regenerate with
+# notebooks/laplace.ipynb)
+data/results/**/hessian_eigenvectors.npy

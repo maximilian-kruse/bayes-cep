@@ -29,6 +29,10 @@ from bayes_cep.mesh.interpolation import (
 )
 from bayes_cep.mesh.io import load_pyvista_mesh
 from bayes_cep.mesh.topology import get_triangle_connectivity
+from bayes_cep.model.parametrization import (
+    AngleParametrization,
+    DoubledAngleVectorParametrization,
+)
 from bayes_cep.prior_calibration.moment_fit import (
     MomentFitResult,
     MomentFitSettings,
@@ -60,6 +64,9 @@ class MomentFitRunConfig(RunConfig):
         moment_fit (MomentFitSettings): The statistics and the simulation.
         interpolation (LinearInterpolationStrategy | NearestNeighborInterpolationStrategy):
             Interpolation of the vertex-based angle field onto simplices.
+        parametrization (AngleParametrization | DoubledAngleVectorParametrization): The prior
+            whose parameters are fitted; its samples are read as angles on the simplices, and of
+            the doubled-angle vector's mean only the length enters (see `fit_prior_parameters`).
     """
 
     mesh_path: Path
@@ -68,6 +75,7 @@ class MomentFitRunConfig(RunConfig):
     taus: tuple[float, ...]
     moment_fit: MomentFitSettings
     interpolation: LinearInterpolationStrategy | NearestNeighborInterpolationStrategy
+    parametrization: AngleParametrization | DoubledAngleVectorParametrization
 
 
 def build_loss_surface_panel(
@@ -190,6 +198,7 @@ class MomentFitRun(Run[MomentFitRunConfig]):
                 config.taus,
                 config.moment_fit,
                 config.interpolation,
+                config.parametrization,
             )
         result.save(directory.results_path / MOMENT_FIT_RESULT_FILE_NAME)
         best_kappa, best_tau = result.best_parameters()

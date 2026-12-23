@@ -20,7 +20,8 @@ mesh is the one the inference runs on, the *fine* mesh defines the pacing site.
 | `basis_coarse.npy`, `basis_fine.npy` | local tangent-plane basis vectors per simplex, shape `(num_simplices, 3, 2)`; a fiber angle is measured against them |
 | `raw_angles_fine.npy` | the fiber angle per vertex of the fine mesh, as computed from the raw fibers |
 | `smoothed_angles_coarse.npy`, `smoothed_angles_fine.npy` | the same after axial smoothing, which is the observed field of the moment fit |
-| `synthetic_angles_coarse.npy` (+ `.json`) | the synthetic ground truth, a sample of the zero-mean prior, with the description of how it was drawn (patient 1 only) |
+| `synthetic_angles_coarse.npy` (+ `.json`) | the synthetic ground truth: a sample of the zero-mean prior of the angle, wrapped onto (-π/2, π/2], per vertex; like a patient field, the angle alone (patient 1 only) |
+| `synthetic_prior_mean_angles_coarse.npy` | the constant prior mean orientation for the synthetic ground truth, -10° (in radians) per vertex, as `notebooks/prior_calibration.ipynb` finds it; the `prior_mean_path` of a preprocessing run |
 | `uac_submesh_data_coarse.npz`, `uac_construction.log` | the universal coordinates (`uac-py`) used to map fields between patients |
 
 `data/preprocessed/mapped_to_patient_01/` holds the angle and fiber fields of the other patients

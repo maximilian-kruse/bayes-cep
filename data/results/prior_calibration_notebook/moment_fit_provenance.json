@@ -1,40 +1,22 @@
 {
   "code": {
-    "commit": "500d016b766e9f94cc92d055ef892d27133ee852",
-    "diff_sha256": "0cfd878bfe47fbdbd3ab64f5521a4193ecd23ad5b0129a2044a2cb888ee46b14",
+    "commit": "73c95399dab9e3bb47fc5e35037a8f0700fd49ba",
+    "diff_sha256": null,
     "dirty": true
   },
-  "created_utc": "2026-12-21T10:57:13+00:00",
-  "description": "prior_calibration notebook: moment fits of the patients",
+  "created_utc": "2026-12-23T14:33:31+00:00",
+  "description": "prior_calibration notebook: moment fit of the vector prior to the synthetic ground truth",
   "environment": {
     "platform": "Linux-7.3.9-300.fc45.x86_64-x86_64-with-glibc2.44",
     "python": "3.14.6"
   },
   "input_sha256": {
-    "patient_01/mesh_coarse.vtu": "b2b0b1f664a34624630405aac8d9fdf7f8ba5daca6e070ebd08132f48b8a34a5",
-    "patient_01/smoothed_angles_coarse.npy": "b6be16cbeb33a6ed4762f2f23051a53e6014a448081b70be06ba6b9d4d33e297",
-    "patient_02/mesh_coarse.vtu": "564276c36a209a8b6bb57ea4168cebf62644a5a1784fe92ea11c0100d9ce7bf5",
-    "patient_02/smoothed_angles_coarse.npy": "d6253fa019d0115ce0db85fd3b45299128ea2ebad77cbf84cb22c1bb9098c93a",
-    "patient_03/mesh_coarse.vtu": "699fb842147b803a213d775098a8b6b663081f0dd6f9231719941c256d3b01ba",
-    "patient_03/smoothed_angles_coarse.npy": "bb2b59e501a95d38721758a16dc2e26366b026ba0d00fcc4a16b0e9f10bcca7a",
-    "patient_04/mesh_coarse.vtu": "4feaeb61c6ca84c23458d5857dd0384c2486fb3986a2b2a012dcf533c9746fe0",
-    "patient_04/smoothed_angles_coarse.npy": "a9d30dd9ca3ef2578c90b21b961056130b603868a0e179492d364b98a7fcbad2",
-    "patient_05/mesh_coarse.vtu": "4a0985987354fae091d5b4d8efe3748cf5c1652a340ec8db8cfe7a7bcc2aed5b",
-    "patient_05/smoothed_angles_coarse.npy": "754ffbcb2653b7f1af5b28705b478c9ad93e51f21fad88dbb6ada1167f36bb4d",
-    "patient_06/mesh_coarse.vtu": "ee65121bbed84f6f93971c7e4ecb944782a574ce3efba572232a49c8fe91e443",
-    "patient_06/smoothed_angles_coarse.npy": "1b643ba9e4f73fb17b3796e8a68ff5807518df873ceae48c670b7de77a699691",
-    "patient_07/mesh_coarse.vtu": "bb54e872ff5a830490923ece5d0ff7a097f8fa809c884e7879e0876bf745a13d",
-    "patient_07/smoothed_angles_coarse.npy": "0f5ee2fe768ec9aae64f2cabe61181451f9ef55749272bd6018559ac53cfb597"
+    "ground_truth": "bd2d74feaa21c24b960b41927b2e6a94f6ba88214dd71949277bdfe59e416e98",
+    "mesh_coarse.vtu": "b2b0b1f664a34624630405aac8d9fdf7f8ba5daca6e070ebd08132f48b8a34a5"
   },
   "note": "",
   "output_sha256": {
-    "moment_fit_patient_01.npz": "f0d04b5128737168378de0ce72d955cca9b9d110e5296c9e608eeda8e826cdcd",
-    "moment_fit_patient_02.npz": "9592ad1b1580c4b10f469f136148c9477e57725b5c04104536f450319de19289",
-    "moment_fit_patient_03.npz": "89ea5383ce4c35c53fea7ab9b051a5c6907d48f1e8d6820b1e3306e5f4ba8c9a",
-    "moment_fit_patient_04.npz": "f90b644403ba07e7004b2330239c4bb845520fde0f26ed6d1a52b0b5ec0902ac",
-    "moment_fit_patient_05.npz": "c900094355d16c783e4cd8b60bbc311cdeaaa0502d126838cc2a0ff280e42745",
-    "moment_fit_patient_06.npz": "98881456be98f54033260af2f7aac2c2b9111ffe84ed067ac8bfd8cf77d6c9bf",
-    "moment_fit_patient_07.npz": "e8cbabc01030dc7e20a6ab3191e784f386d11df2730c958cbb4ddaaf2d17a4c1"
+    "moment_fit_synthetic.npz": "452798a1a7f5107b4805bb96a6201e6906b4eb59c9758ecd48981e8d69a6123f"
   },
   "settings": {
     "interpolation": {
@@ -47,8 +29,7 @@
       0.2,
       0.3,
       0.4,
-      0.6,
-      0.8
+      0.6
     ],
     "moment_fit": {
       "__type__": "MomentFitSettings",
@@ -70,26 +51,23 @@
       "num_pairs": 400000,
       "num_prior_samples": 8,
       "num_source_simplices": 400,
-      "seed": 0
+      "seed": 10
     },
-    "patients": [
-      "patient_01",
-      "patient_02",
-      "patient_03",
-      "patient_04",
-      "patient_05",
-      "patient_06",
-      "patient_07"
-    ],
+    "parametrization": {
+      "__type__": "DoubledAngleVectorParametrization",
+      "mean_length": 0.4,
+      "smoothing_length": 0.1
+    },
     "taus": [
-      0.3,
-      0.45,
-      0.6,
-      0.8,
+      0.5,
       1.0,
-      1.4,
       2.0,
-      3.0
+      3.0,
+      4.0,
+      5.0,
+      7.0,
+      10.0,
+      15.0
     ]
   }
 }

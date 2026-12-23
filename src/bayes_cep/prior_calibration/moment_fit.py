@@ -1,11 +1,11 @@
 r"""Estimation of the prior parameters $\kappa$ and $\tau$ from one observed fiber-angle field.
 
 The fiber angle is only known modulo $\pi$, and the prior is a Gaussian on real-valued angles whose
-branch is unknown, so the likelihood of the field is not available. The parameters are instead
-fitted by simulated moments: summary statistics that do not change under $\theta \to \theta + \pi$
-are computed for the observed field and for samples of the prior on the same mesh, and the pair
-$(\kappa, \tau)$ on a grid is scored by how far the statistics of its samples are from the observed
-ones.
+branch is unknown (or on the doubled-angle vector, read as an angle), so the likelihood of the field
+is not available. The parameters are instead fitted by simulated moments: summary statistics that do
+not change under $\theta \to \theta + \pi$ are computed for the observed field and for samples of
+the prior on the same mesh, and the pair $(\kappa, \tau)$ on a grid is scored by how far the
+statistics of its samples are from the observed ones.
 
 The statistics are, for the doubled angle $e^{2i\theta}$ of the simplices,
 
@@ -59,13 +59,15 @@ from typing import Self
 import numpy as np
 import pyvista as pv
 import scipy.sparse as sp
+from ls_bayesian.posterior import interfaces
 from numpy.typing import NDArray
 
 from bayes_cep.mesh.geodesic import assemble_centroid_edge_length_graph, compute_graph_distances
 from bayes_cep.mesh.interpolation import InterpolationStrategy
 from bayes_cep.mesh.io import create_dolfinx_mesh
 from bayes_cep.mesh.topology import get_triangle_connectivity
-from bayes_cep.model.prior import FiberAnglePrior, PriorParameters, build_fiber_angle_prior
+from bayes_cep.model.parametrization import FiberParametrization, compute_simplex_fiber_angles
+from bayes_cep.model.prior import PriorParameters
 
 
 # ==================================================================================================
@@ -446,8 +448,18 @@ def fit_prior_parameters(
     taus: tuple[float, ...],
     settings: MomentFitSettings,
     interpolation: InterpolationStrategy,
+    parametrization: FiberParametrization,
 ) -> MomentFitResult:
     """Score a grid of $(\\kappa, \\tau)$ against an observed per-simplex angle field.
+
+    The samples are draws of the prior of the parametrization, read as angles on the simplices like
+    an estimate (`compute_simplex_fiber_angles`). Their mean is that of the parametrization for a
+    constant mean angle of zero. Both statistics are unchanged by a rotation of all angles, so the
+    orientation of the mean does not matter.
+
+    The doubled-angle vector needs the mean: its angles do not change when the vector is scaled, so
+    with `mean_length` zero the loss does not depend on $\\tau$. With a nonzero `mean_length`
+    $\\ell$, $\\tau$ is fitted relative to $\\ell$.
 
     Args:
         mesh (pv.UnstructuredGrid): Triangular surface mesh of the field.
@@ -458,6 +470,8 @@ def fit_prior_parameters(
         settings (MomentFitSettings): Statistics and simulation parameters.
         interpolation (InterpolationStrategy): Vertex-to-simplex map of the samples; use the one
             of the forward model.
+        parametrization (FiberParametrization): The prior whose parameters are fitted: the angle
+            prior, or the prior of the doubled-angle vector, read as angles.
 
     Returns:
         MomentFitResult: The loss and the statistics of the samples on the grid.
@@ -469,18 +483,21 @@ def fit_prior_parameters(
         observed_simplex_angles, pairs, num_bins, settings.correlation_type
     )
     dolfinx_mesh = create_dolfinx_mesh(mesh)
+    prior_mean_vector = parametrization.compute_prior_mean_vector(np.zeros(mesh.n_points))
 
     loss = np.zeros((len(kappas), len(taus)))
     correlation = np.zeros((len(kappas), len(taus), num_bins))
     concentration = np.zeros((len(kappas), len(taus)))
     for row, kappa in enumerate(kappas):
         for column, tau in enumerate(taus):
-            prior = build_fiber_angle_prior(
+            prior = parametrization.build_prior(
                 dolfinx_mesh,
-                np.zeros(mesh.n_points),
+                prior_mean_vector,
                 PriorParameters(kappa=kappa, tau=tau, seed=settings.seed),
             )
-            simulated = _average_prior_sample_moments(prior, vertex_to_simplex, pairs, settings)
+            simulated = _average_prior_sample_moments(
+                prior, parametrization, vertex_to_simplex, pairs, settings
+            )
             correlation[row, column] = simulated.correlation
             concentration[row, column] = simulated.concentration
             loss[row, column] = _compute_loss(simulated, observed, settings)
@@ -497,7 +514,8 @@ def fit_prior_parameters(
 
 
 def _average_prior_sample_moments(
-    prior: FiberAnglePrior,
+    prior: interfaces.GaussianPrior,
+    parametrization: FiberParametrization,
     vertex_to_simplex: sp.coo_array,
     pairs: SimplexPairs,
     settings: MomentFitSettings,
@@ -508,7 +526,9 @@ def _average_prior_sample_moments(
     """
     sample_moments = [
         compute_axial_moments(
-            vertex_to_simplex @ prior.generate_sample(),
+            compute_simplex_fiber_angles(
+                prior.generate_sample(), parametrization, vertex_to_simplex
+            ),
             pairs,
             settings.num_bins,
             settings.correlation_type,

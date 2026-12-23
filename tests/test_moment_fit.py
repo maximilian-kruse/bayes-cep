@@ -15,6 +15,7 @@ import pyvista as pv
 
 from bayes_cep.mesh.interpolation import LinearInterpolationStrategy
 from bayes_cep.mesh.topology import get_triangle_connectivity
+from bayes_cep.model.parametrization import DoubledAngleVectorParametrization, FiberParametrization
 from bayes_cep.prior_calibration.moment_fit import (
     CorrelationType,
     DistanceMetric,
@@ -253,7 +254,9 @@ def test_the_pooled_loss_is_the_sum_and_needs_one_grid(rng: np.random.Generator)
 
 # ==================================================================================================
 def test_the_fit_of_a_small_grid_is_seeded_and_has_the_shapes_of_its_grid(
-    square_mesh: pv.UnstructuredGrid, rng: np.random.Generator
+    square_mesh: pv.UnstructuredGrid,
+    rng: np.random.Generator,
+    parametrization: FiberParametrization,
 ) -> None:
     num_simplices = get_triangle_connectivity(square_mesh).shape[0]
     observed = rng.uniform(-1.0, 1.0, num_simplices)
@@ -267,6 +270,7 @@ def test_the_fit_of_a_small_grid_is_seeded_and_has_the_shapes_of_its_grid(
             taus=(1.0, 2.0, 4.0),
             settings=settings,
             interpolation=LinearInterpolationStrategy(),
+            parametrization=parametrization,
         )
 
     result = fit()
@@ -275,3 +279,30 @@ def test_the_fit_of_a_small_grid_is_seeded_and_has_the_shapes_of_its_grid(
     assert result.correlation.shape == (2, 3, settings.num_bins)
     assert np.all(np.isfinite(result.loss)) and np.all(result.loss >= 0.0)
     np.testing.assert_array_equal(result.loss, fit().loss)
+
+
+def test_only_a_nonzero_mean_length_lets_the_fit_identify_tau_of_the_vector_prior(
+    square_mesh: pv.UnstructuredGrid, rng: np.random.Generator
+) -> None:
+    num_simplices = get_triangle_connectivity(square_mesh).shape[0]
+    observed = rng.uniform(-1.0, 1.0, num_simplices)
+
+    def concentration(mean_length: float) -> np.ndarray:
+        return fit_prior_parameters(
+            square_mesh,
+            observed,
+            kappas=(2.0,),
+            taus=(1.0, 4.0),
+            settings=build_settings(),
+            interpolation=LinearInterpolationStrategy(),
+            parametrization=DoubledAngleVectorParametrization(
+                mean_length=mean_length, smoothing_length=0.1
+            ),
+        ).concentration[0]
+
+    without_mean, with_mean = concentration(0.0), concentration(1.0)
+
+    # Scaling the samples of a zero-mean vector prior leaves their angles unchanged
+    np.testing.assert_allclose(without_mean[0], without_mean[1], rtol=1e-12)
+    # With a mean, a tighter prior (larger tau) concentrates the angles around its orientation
+    assert with_mean[1] > with_mean[0]

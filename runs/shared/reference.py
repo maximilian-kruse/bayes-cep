@@ -6,11 +6,14 @@ value a run uses unless stated otherwise, read this module and nothing else.
 
 The data locations (meshes, basis vectors, the directory of the preprocessed data, the initial
 state of a chain) are arguments, set by the study module or script that builds a config. The values
-are those of the reference patient: the standard prior (kappa 0.1, tau 5), 1000 observations with
+are those of the reference patient: the calibrated prior (kappa 0.15, tau 5), 1000 observations with
 noise variance 1e-3 and a pacing site that is a vertex of the fine mesh, mapped to the coarse one.
+The fiber is parametrized by the doubled-angle vector (`reference_parametrization`); the MAP
+runs start at a draw of the prior, since the direction of the vector is undefined at zero.
 
 Functions:
     reference_prior_parameters: Parameters of the Bilaplacian SPDE prior.
+    reference_parametrization: The doubled-angle vector with its prior mean and smoothing lengths.
     find_initial_site_on_coarse_mesh: The pacing site on the coarse mesh, from the fine mesh.
     reference_eikonal_settings: Eikonal forward-solver settings of the reference patient.
     reference_optimizer_strategy: Cameron-Martin L-BFGS with the loose reference tolerance.
@@ -41,9 +44,9 @@ from scipy.spatial import cKDTree
 from bayes_cep.mcmc.builder import MalaSettings, PcnSettings, ZarrStorageSettings
 from bayes_cep.mesh.interpolation import NearestNeighborInterpolationStrategy
 from bayes_cep.model.eikonal_map import EikonalSolverSettings
-from bayes_cep.model.parametrization import AngleParametrization
+from bayes_cep.model.parametrization import DoubledAngleVectorParametrization
 from bayes_cep.model.prior import PriorParameters
-from bayes_cep.optimization.initial_guess import FileInitialGuess, PriorMeanInitialGuess
+from bayes_cep.optimization.initial_guess import FileInitialGuess, PriorSampleInitialGuess
 from bayes_cep.optimization.strategies import CMLBFGSStrategy
 from bayes_cep.preprocessing.synthetic_observations import ObservationSamplingSettings
 from bayes_cep.prior_calibration.cross_validation import HeldOutSplitSettings
@@ -81,7 +84,7 @@ FINE_TO_COARSE_MESH_DIMENSION_SCALING_FACTOR = 1e-3
 # Prior calibration. The moment fit scores a grid of the prior parameters; the distance bins are in
 # mesh units (mm), and the loss uses the first `MOMENT_FIT_NUM_FITTED_BINS` of them.
 MOMENT_FIT_KAPPAS = (0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.6, 0.8)
-MOMENT_FIT_TAUS = (0.3, 0.45, 0.6, 0.8, 1.0, 1.4, 2.0, 3.0)
+MOMENT_FIT_TAUS = (0.3, 0.45, 0.6, 0.8, 1.0, 1.4, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0)
 MOMENT_FIT_DISTANCE_BIN_EDGES = (0.0, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 1000.0)
 MOMENT_FIT_NUM_FITTED_BINS = 6
 MOMENT_FIT_NUM_PAIRS = 400_000
@@ -93,11 +96,10 @@ MOMENT_FIT_SEED = 0
 PRIOR_MEAN_NUM_CANDIDATES = 25
 
 # MAP optimizer (L-BFGS in the Cameron-Martin geometry). The gradient norm is the Cameron-Martin
-# norm of the gradient representer. The single-precision adjoint has an error in this norm of about
-# 3.6 at the nominal MAP (float64 reference, 261101 problem), and the nominal MAP stalled at 4.6, so
-# the tolerance has to be above that: 10.
+# norm of the gradient representer. The single-precision adjoint has an error in this norm of a few
+# units, so the tolerance has to be above it; 100 is the value of the notebooks.
 MAP_MAX_NUM_ITERATIONS = 2000
-MAP_GRADIENT_NORM_TOLERANCE = 10.0
+MAP_GRADIENT_NORM_TOLERANCE = 100.0
 MAP_MEMORY_SIZE = 10
 # Barzilai-Borwein seed scaling. `ls_bayesian`'s defaults (clamp `[1e-2, 1e2]`, fallback `1.0`)
 # assume a Hessian of order one in the Cameron-Martin metric, i.e. a prior-dominated problem. Here
@@ -137,10 +139,37 @@ LAPLACE_OVERSAMPLING = 10
 LAPLACE_MINIMUM_EIGENVALUE = 1e-6
 LAPLACE_NUM_SAMPLES = 1000
 
+# Doubled-angle vector parametrization. The prior mean of a mean fiber angle $\bar\alpha$ is
+# `PRIOR_MEAN_LENGTH` $(\cos 2\bar\alpha, \sin 2\bar\alpha)$. The length, kappa and tau are those
+# that `notebooks/prior_calibration.ipynb` finds for the synthetic ground truth; the standard
+# deviation of the fluctuations is then about 0.41 per component on the coarse mesh of patient 1, so
+# the length sets a moderate preference for the mean orientation. The data only bound the length
+# from below (the misfit is flat once the contrast has saturated), and tau is fitted relative to it:
+# change both together. The orientation is not set here: it is a file (`prior_mean_path`), zero
+# without one (the calibration finds -10 degrees for the synthetic ground truth).
+# The forward model maps the vector $u$ to $u / \sqrt{|u|^2 + \varepsilon^2}$ with
+# `SMOOTHING_LENGTH` $\varepsilon$. Only its ratio to the standard deviation of the prior matters,
+# and it sets how wide the posterior of the angle is. The value is a preliminary choice between 0.1
+# (too wide) and 0.3 (slightly too narrow) on one synthetic ground truth; it is still to be
+# calibrated. The mean length was chosen with $\varepsilon = 0.1$ and stays fixed when $\varepsilon$
+# is varied.
+PRIOR_MEAN_LENGTH = 0.4
+SMOOTHING_LENGTH = 0.25
+# Seed of the draw from the prior that a MAP run starts at (it differs from the seed of the prior,
+# and of a synthetic ground truth drawn from it)
+INITIAL_GUESS_SEED = 1
+
+
+def reference_parametrization() -> DoubledAngleVectorParametrization:
+    """The doubled-angle vector with the reference prior mean length and smoothing length."""
+    return DoubledAngleVectorParametrization(
+        mean_length=PRIOR_MEAN_LENGTH, smoothing_length=SMOOTHING_LENGTH
+    )
+
 
 def reference_prior_parameters() -> PriorParameters:
     """Parameters of the Bilaplacian SPDE prior."""
-    return PriorParameters(kappa=0.1, tau=5.0, seed=0)
+    return PriorParameters(kappa=0.15, tau=5.0, seed=0)
 
 
 def find_initial_site_on_coarse_mesh(fine_mesh_path: Path, coarse_mesh_path: Path) -> int:
@@ -242,7 +271,7 @@ def reference_inference_problem(
         prior=reference_prior_parameters(),
         eikonal=reference_eikonal_settings(fine_mesh_path, mesh_path),
         interpolation=NearestNeighborInterpolationStrategy(),
-        parametrization=AngleParametrization(),
+        parametrization=reference_parametrization(),
     )
 
 
@@ -275,6 +304,7 @@ def reference_moment_fit_config(mesh_path: Path, angle_field_path: Path) -> Mome
             correlation_type=CorrelationType.SINE,
         ),
         interpolation=NearestNeighborInterpolationStrategy(),
+        parametrization=reference_parametrization(),
     )
 
 
@@ -353,7 +383,7 @@ def reference_preprocessing_config(
 
 
 def reference_map_config(problem: InferenceProblemConfig) -> MapRunConfig:
-    """The MAP run of the reference patient, started at the prior mean.
+    """The MAP run of the reference patient, started at a draw of the prior.
 
     Args:
         problem (InferenceProblemConfig): The posterior, e.g. `reference_inference_problem(...)`.
@@ -364,7 +394,7 @@ def reference_map_config(problem: InferenceProblemConfig) -> MapRunConfig:
     return MapRunConfig(
         problem=problem,
         optimizer=reference_optimizer_strategy(),
-        initial_guess=PriorMeanInitialGuess(),
+        initial_guess=PriorSampleInitialGuess(seed=INITIAL_GUESS_SEED),
         split=None,
     )
 
@@ -384,7 +414,7 @@ def reference_cross_validation_map_config(
     return MapRunConfig(
         problem=problem,
         optimizer=reference_optimizer_strategy(),
-        initial_guess=PriorMeanInitialGuess(),
+        initial_guess=PriorSampleInitialGuess(seed=INITIAL_GUESS_SEED),
         split=HeldOutSplitSettings(
             num_folds=4,
             fold_index=0,

@@ -107,7 +107,8 @@ SLURM job array.
     `sampler`. It streams the chain diagnostics and keeps the chains of the worst components.
   - `moment_fit.py` scores a kappa/tau grid against one patient's field (a study sweeps the
     patients); `prior_mean.py` chooses the constant prior mean that fits synthetic observations
-    (angle parametrization only).
+    (angle parametrization only; the `prior_calibration` notebook calibrates the vector prior to the
+    synthetic ground truth: constant mean by the arrival-time misfit, then the moment fit with it).
 - Result, plot and log file names are defined once per run (an `ArrayRecord` or module constants)
   and used by `outputs`, `_execute` and `report`; never repeat one as a string literal.
 - A study module defines `STUDY` (a `StudySetup`) and is executed from its file, not imported;
@@ -116,15 +117,17 @@ SLURM job array.
   `pixi run python scripts/<name>.py`: `map_study.py`, `laplace_study.py`, `mcmc_study.py`,
   `prior_selection_study.py` (needs `problem.data_dir`, `problem.prior.kappa`/`tau` swept),
   `moment_fit_study.py`. Details: `docs/guide/runs-and-studies.md`.
-- Notebooks (`notebooks/`) are for demonstration: `map`, `map_smoothed_field`, `laplace`,
-  `laplace_smoothed_field`, `mcmc`, `prior_calibration`, `prior_exploration`, `forward_map`,
-  `data_preprocessing`, `uac_transfer`, `synthetic_ground_truth`. What they save (MAP estimate, Laplace eigenpairs, MCMC chain, moment
-  fits, ground truth, preprocessed fields, UACs, transferred fibers) gets a provenance record
-  next to it (`bayes_cep.provenance`: `write_provenance`, `find_differences_to_provenance`),
+- Notebooks (`notebooks/`) are for demonstration: `map`, `laplace`, `mcmc`, `prior_calibration`,
+  `prior_exploration`, `forward_map`, `data_preprocessing`, `uac_transfer`,
+  `synthetic_ground_truth`. The inference notebooks work on the synthetic ground truth, a sample of
+  the angle prior (the inference uses the vector prior); like a patient field it is the angle alone,
+  observed through the exact angle map. What they save (MAP estimate, Laplace eigenpairs, MCMC
+  chain, moment fits, ground truth, preprocessed fields, UACs, transferred fibers) gets a provenance
+  record next to it (`bayes_cep.provenance`: `write_provenance`, `find_differences_to_provenance`),
   compared on loading; they save no other data. Flags: `SAVE_MAP`/`LOAD_SAVED_MAP`,
   `SAVE_LAPLACE`/`LOAD_SAVED_LAPLACE`, `SAVE_CHAIN`/`LOAD_SAVED_CHAIN`,
-  `SAVE_FITS`/`LOAD_SAVED_FITS`, `LOAD_SAVED_RESULT`. They import only from `bayes_cep`, never
-  from `runs`. Do not execute them unasked. Build panels first and pass them to `plot_panels`.
+  `SAVE_FITS`/`LOAD_SAVED_FITS`, `LOAD_SAVED_RESULT`. They import only from `bayes_cep`, never from
+  `runs`. Do not execute them unasked. Build panels first and pass them to `plot_panels`.
 
 ## Tests
 The suite in `tests/` is slim and fast (well under half a minute) and pins down our own

@@ -42,7 +42,11 @@ from pystuds.run import Metrics, Run, StepReporter
 
 from bayes_cep.mesh.io import load_pyvista_mesh
 from bayes_cep.model.eikonal_map import EikonalParameterToSolutionMap
-from bayes_cep.model.parametrization import compute_simplex_fiber_angles
+from bayes_cep.model.parametrization import (
+    AngleParametrization,
+    FiberParametrization,
+    compute_simplex_fiber_angles,
+)
 from bayes_cep.optimization.initial_guess import (
     FileInitialGuess,
     PriorMeanInitialGuess,
@@ -55,7 +59,6 @@ from bayes_cep.prior_calibration.cross_validation import (
 )
 from bayes_cep.statistics.axial_error_metrics import (
     ERROR_THRESHOLDS_DEGREES,
-    RANDOM_ORIENTATION_MEAN_ERROR_DEGREES,
     compute_absolute_axial_error_degrees,
     compute_axial_error_metrics,
     compute_empirical_cdf,
@@ -418,7 +421,7 @@ class MapRun(Run[MapRunConfig]):
         if result.num_iterations == 0:
             logger.info("      no iteration was performed, the estimate is unchanged")
 
-        forward_map = self._build_forward_map()
+        forward_map = self._build_forward_map(self.config.problem.parametrization)
         with steps.step("Evaluating the error metrics"):
             error_metrics, errors = self._compute_error_metrics(
                 assembled, result.result, forward_map
@@ -474,15 +477,18 @@ class MapRun(Run[MapRunConfig]):
         )
         return training_positions, heldout_positions
 
-    def _build_forward_map(self) -> EikonalParameterToSolutionMap:
-        """The forward map of the problem, to predict activation times of an estimate."""
+    def _build_forward_map(
+        self, parametrization: FiberParametrization
+    ) -> EikonalParameterToSolutionMap:
+        """A forward map on the mesh of the problem, to predict activation times of a parameter of
+        the given parametrization."""
         problem = self.config.problem
         return EikonalParameterToSolutionMap(
             load_pyvista_mesh(self.project.resolve_path(problem.mesh_path)),
             np.load(self.project.resolve_path(problem.basis_vectors_path)),
             problem.eikonal,
             problem.interpolation,
-            problem.parametrization,
+            parametrization,
         )
 
     @staticmethod
@@ -541,10 +547,21 @@ class MapRun(Run[MapRunConfig]):
         metrics = compute_axial_error_metrics(difference)
         metrics["num_simplices"] = int(difference.size)
 
-        # The baseline of the skill is a random orientation, which every parametrization has; the
-        # prior mean holds no orientation for the zero-mean doubled-angle vector
+        # The baseline is a fully anisotropic field with the prior mean orientation, i.e. what is
+        # known about the fibers without the observations
+        baseline_difference = compute_axial_data_diff(
+            compute_simplex_fiber_angles(
+                parametrization.compute_parameter_from_angles(data.prior_mean),
+                parametrization,
+                assembled.vertex_to_simplex_matrix,
+            ),
+            assembled.ground_truth_simplex_angles,
+        )
+        metrics["baseline_error_mean_deg"] = compute_axial_error_metrics(baseline_difference)[
+            "error_mean_deg"
+        ]
         metrics["skill_score"] = compute_skill_score(
-            metrics["error_mean_deg"], RANDOM_ORIENTATION_MEAN_ERROR_DEGREES
+            metrics["error_mean_deg"], metrics["baseline_error_mean_deg"]
         )
 
         # The final loss is the optimizer's own; the loss of the ground truth tells whether the
@@ -575,9 +592,16 @@ class MapRun(Run[MapRunConfig]):
             + log_posterior.evaluate_prior_cost(truth_on_estimate_branch)
         )
 
-        true_activation_times = forward_map.evaluate_forward(truth)
+        # The truth and the baseline through the exact angle map (full anisotropy), which generated
+        # the data; the estimate through the map of the inference
+        angle_forward_map = self._build_forward_map(AngleParametrization())
+        true_activation_times = angle_forward_map.evaluate_forward(data.ground_truth)
         activation_time_error = forward_map.evaluate_forward(estimate) - true_activation_times
         metrics["activation_time_rmse"] = float(np.sqrt(np.mean(activation_time_error**2)))
+        baseline_times = angle_forward_map.evaluate_forward(data.prior_mean)
+        metrics["baseline_activation_time_rmse"] = float(
+            np.sqrt(np.mean((baseline_times - true_activation_times) ** 2))
+        )
         errors = MapErrors(
             axial_error=difference.astype(np.float32),
             activation_time_error=activation_time_error.astype(np.float32),

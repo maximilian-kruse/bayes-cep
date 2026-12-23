@@ -1,10 +1,10 @@
 {
   "code": {
-    "commit": "11ff90e99d3e929f24ea011fc5b6911224f77666",
-    "diff_sha256": "35cca26eb689baf7ce90d3b34a54c7e8bc9af7337b47c4949d829b54b51a5627",
+    "commit": "73c95399dab9e3bb47fc5e35037a8f0700fd49ba",
+    "diff_sha256": "56c4f28cf6578e8bd19e54c9cedf9a608780cb92afc41ea19bf290e9ddb602a2",
     "dirty": true
   },
-  "created_utc": "2026-12-19T13:05:10+00:00",
+  "created_utc": "2026-12-22T19:34:50+00:00",
   "description": "map_notebook",
   "environment": {
     "platform": "Linux-7.3.9-300.fc45.x86_64-x86_64-with-glibc2.44",
@@ -12,15 +12,15 @@
   },
   "input_sha256": {
     "basis_coarse.npy": "2b16c5c2058caf11dd907c449a8ed4aaa397611aa6c4d3366b4efde3d73bcb87",
-    "ground_truth": "79d683b1f7acf7c8de4a47ef31a1225c504756ce3d89705d26d6bda795e3120d",
+    "ground_truth": "c2ccce28af55cf00811dac214dc68cff162b359556fbbf99cc8fa0f62de70f8f",
     "mesh_coarse.vtu": "b2b0b1f664a34624630405aac8d9fdf7f8ba5daca6e070ebd08132f48b8a34a5",
     "mesh_fine.vtu": "e8ce34f1eaf49ed783d0f290d3928d2da35219f536e1b16a50ac7ef35467991a"
   },
-  "note": "Written by hand after the result was saved: the settings are those of the notebook at the time of writing, assumed to be those that produced the result. The code state and the creation time are those of the writing, not of the computation.",
+  "note": "",
   "output_sha256": {
-    "map_estimate.npy": "bebb338d8a3199c0bf40801e3620f4ee8343e67e5cdcb20be3c189a080f444e6",
-    "map_gradient_norm_history.npy": "dbd915a891592131e2324db6169f805c3b24f0ec4f50f0c2843aed60758f00c1",
-    "map_loss_history.npy": "1d10399c261cc72d97729c7ee86bcada70998679c40724028108dafbaf0246d9"
+    "map_estimate.npy": "74775d74fe2d7cd045ba6b004b55844af9b9637285ad22ea6005ef798bb862de",
+    "map_gradient_norm_history.npy": "318bd67ff72ea4a5906d7b7f76d69f32f9241df19a14bcdd45e0907ac9a9e830",
+    "map_loss_history.npy": "f15e8bdc29c5a1ebfeaf6f22075f777dfb3f4f6413ac2a15e1a719a0d79c3302"
   },
   "settings": {
     "dimension_scaling_factor": 0.001,
@@ -34,7 +34,12 @@
       "transversal_velocity": 1.0,
       "use_soft_update": true
     },
-    "ground_truth": "../data/preprocessed/patient_01/synthetic_angles_coarse.npy",
+    "ground_truth": "../data/preprocessed/patient_01/synthetic_vector_coarse.npy",
+    "initial_guess": {
+      "__type__": "PriorSampleInitialGuess",
+      "scale": 1.0,
+      "seed": 1
+    },
     "initial_site_index_fine": 37126,
     "interpolation": {
       "__type__": "NearestNeighborInterpolationStrategy"
@@ -72,6 +77,11 @@
         "gamma_min": 1e-10
       }
     },
+    "parametrization": {
+      "__type__": "DoubledAngleVectorParametrization",
+      "mean_length": 0.65,
+      "smoothing_length": 0.1
+    },
     "patient": "patient_01",
     "prior": {
       "__type__": "PriorParameters",
@@ -79,6 +89,6 @@
       "seed": 0,
       "tau": 5.0
     },
-    "prior_mean": "zero"
+    "prior_mean_angle": 0.0
   }
 }

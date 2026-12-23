@@ -19,11 +19,21 @@ For every pair on a grid, samples of the prior on the same mesh give simulated s
 loss is the squared distance to the observed ones. A `MomentFitRun` does this for one patient; a
 study over the patients and `moment_fit_study.py` pool the loss surfaces into one estimate.
 
+The samples of the doubled-angle vector have the prior mean of length $\ell$ (`mean_length`); its
+orientation does not change the statistics. Zero-mean samples could not determine $\tau$: scaling
+the vector leaves its angle unchanged. Only the ratio of the mean length to the standard deviation of the
+fluctuations shows in the angles, so $\tau$ is fitted relative to $\ell$.
+
 The *prior mean* is a separate choice: zero, or a constant angle that fits synthetic observations
-best (`PriorMeanRun`; this calibration is for the angle parametrization only, because only a
-real-valued angle has a branch seam to place; for the doubled-angle vector the prior mean is set by
-its `mean_length`), written to a file that the preprocessing run reads. It is never derived from
-the ground truth.
+best (`PriorMeanRun`; this run is for the angle parametrization only, because only a real-valued
+angle has a branch seam to place), written to a file that the preprocessing run reads. For the
+doubled-angle vector the mean is $\ell\,(\cos 2\bar\alpha, \sin 2\bar\alpha)$. The notebook
+`prior_calibration` calibrates this prior on the synthetic ground truth: it scores constant means of
+the orientation $\bar\alpha$ and the length $\ell$ (`mean_length`) through the forward model of the
+vector against synthetic observations, takes the smallest length within a tolerance of the best
+misfit (the misfit is nearly flat once the contrast $\ell/\sqrt{\ell^2+\varepsilon^2}$ has
+saturated), and then fits $(\kappa, \tau)$ to the ground truth field with that mean. The second step
+needs the true field, so it is the best case for the prior and does not carry over to a patient.
 
 ## From the activation data: Laplace evidence
 
@@ -51,9 +61,9 @@ the data the same way, and a study sweeps the fold index.
 ## Checking a choice
 
 With a synthetic ground truth, the truth gives an independent judge: the *skill score* of a MAP
-estimate (how much of the error of a random orientation it removes: one minus its mean axial error
-over the 45 degrees of a uniformly random fiber, a baseline that does not depend on the prior mean
-or the parametrization). `prior_selection_study.py` compares,
+estimate (how much of the error of the baseline it removes: one minus its mean axial error over that
+of a fully anisotropic field with the prior mean orientation, i.e. what is known without the
+observations). `prior_selection_study.py` compares,
 for one ground truth, the pair of highest skill with the pair of highest evidence and the pair of
 highest cross-validation score, and reports the skill lost by following each score (the *regret*)
 and the rank correlation over the grid. A score that picks well on synthetic data is the argument

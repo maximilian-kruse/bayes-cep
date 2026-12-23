@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from bayes_cep.provenance import (
     PROVENANCE_FILE_NAME,
@@ -60,7 +61,11 @@ def _write_example(directory: Path, input_file: Path, result: Path) -> dict[str,
     return settings
 
 
-def test_a_result_that_matches_its_record_has_no_differences(tmp_path: Path) -> None:
+def test_a_result_that_matches_its_record_has_no_differences(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Outside a repository: the code state would otherwise diff the whole working tree
+    monkeypatch.chdir(tmp_path)
     input_file, result = tmp_path / "input.npy", tmp_path / "result.npy"
     np.save(input_file, np.arange(3))
     np.save(result, np.ones(3))
@@ -73,7 +78,11 @@ def test_a_result_that_matches_its_record_has_no_differences(tmp_path: Path) -> 
     assert find_differences_to_provenance(tmp_path, settings, {"input.npy": input_file}) == []
 
 
-def test_changed_settings_inputs_and_results_are_reported(tmp_path: Path) -> None:
+def test_changed_settings_inputs_and_results_are_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Outside a repository: the code state would otherwise diff the whole working tree
+    monkeypatch.chdir(tmp_path)
     input_file, result = tmp_path / "input.npy", tmp_path / "result.npy"
     np.save(input_file, np.arange(3))
     np.save(result, np.ones(3))

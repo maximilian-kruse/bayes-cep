@@ -52,6 +52,10 @@ sweep of chains).
 The reference values for all of these are the factories in `runs/shared/reference.py`
 (`reference_map_config`, `reference_mcmc_config`, ...). The library in `src/` has no defaults for
 scientific parameters, so the reference values are in one place only.
+The reference parametrization is the doubled-angle vector (`reference_parametrization`: prior mean
+length 0.4, smoothing length 0.25), for the inference problem and the moment fit alike; the MAP runs
+start at a draw of the prior (`PriorSampleInitialGuess`), because the direction of the vector is
+undefined at zero. Only the prior mean run (`PriorMeanRun`) stays with the angle.
 
 ## Writing a study
 

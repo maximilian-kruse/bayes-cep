@@ -164,6 +164,18 @@ def plot_fields(panels: list[FieldPanel], path: Path | None = None) -> None:
             low, high = panel.clim
             colors = matplotlib.colormaps[panel.cmap](((panel.values - low) / (high - low)) % 1.0)
             plotter.add_mesh(mesh, scalars=colors[:, :3], rgb=True)
+            # The colors above carry no scale: an invisible two-point mesh with the same color
+            # map and range provides the color bar
+            scale_reference = pv.PolyData(mesh.points[:2].copy())
+            scale_reference[panel.name] = np.asarray([low, high])
+            plotter.add_mesh(
+                scale_reference,
+                scalars=panel.name,
+                cmap=panel.cmap,
+                clim=panel.clim,
+                opacity=0.0,
+                scalar_bar_args={"title": panel.name},
+            )
         else:
             plotter.add_mesh(
                 mesh,

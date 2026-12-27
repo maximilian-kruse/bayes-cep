@@ -1,39 +1,39 @@
 {
   "code": {
-    "commit": "73c95399dab9e3bb47fc5e35037a8f0700fd49ba",
-    "diff_sha256": null,
+    "commit": "78a9e51532190fcdcc756183858763e5cd0afdc0",
+    "diff_sha256": "189da9c7ba2d4c309690216184d3364cdf3e95bacba99f4f83deab79303fddac",
     "dirty": true
   },
-  "created_utc": "2026-12-22T22:26:08+00:00",
+  "created_utc": "2026-12-27T08:55:15+00:00",
   "description": "laplace_notebook",
   "environment": {
-    "platform": "Linux-7.3.9-300.fc45.x86_64-x86_64-with-glibc2.44",
+    "platform": "Linux-7.3.11-300.fc45.x86_64-x86_64-with-glibc2.44",
     "python": "3.14.6"
   },
   "input_sha256": {
     "basis_coarse.npy": "2b16c5c2058caf11dd907c449a8ed4aaa397611aa6c4d3366b4efde3d73bcb87",
-    "ground_truth": "cb54d40b295482b69898db6454905eccf7ff30f1e12f0ee87215e1efe9e32767",
-    "map_estimate.npy": "74775d74fe2d7cd045ba6b004b55844af9b9637285ad22ea6005ef798bb862de",
-    "mesh_coarse.vtu": "b2b0b1f664a34624630405aac8d9fdf7f8ba5daca6e070ebd08132f48b8a34a5",
+    "ground_truth": "bd2d74feaa21c24b960b41927b2e6a94f6ba88214dd71949277bdfe59e416e98",
+    "map_estimate.npy": "fc772148bbd45375fe4994711efc64a43a9c7bf3a8cba3d4b22a4d034ce4bc71",
+    "mesh_coarse.vtu": "4771a039fa30271afce067a5239a37e3bbc3afd3e5e4a6e0fb8b97bc66c21bbf",
     "mesh_fine.vtu": "e8ce34f1eaf49ed783d0f290d3928d2da35219f536e1b16a50ac7ef35467991a"
   },
-  "note": "eigenvectors converted to single precision after the computation",
+  "note": "",
   "output_sha256": {
-    "hessian_eigenvalues.npy": "fba7d530f20e30d848d4a25caaf76d5556a3b821f6e8b9dc391e80a40d24a769",
-    "hessian_eigenvectors.npy": "825ae4e05513988ac20564c8aba34ab90e1c94a9b887c2f78aba6cf4cd8f488e"
+    "hessian_eigenvalues.npy": "5f7871b947c0ba34539e510c644c9f4ef68629171b9f263410b36abeca722c4b",
+    "hessian_eigenvectors.npy": "a047bd9ec9f64f8efdb814d2432ef20cf54a25a6e250c5782f9e2da2053a863d"
   },
   "settings": {
     "dimension_scaling_factor": 0.001,
     "eigensolver": "RandomizedDoublePassSolver",
     "eigensolver_seed": 0,
     "eikonal": {
-      "longitudinal_velocity": 1.5,
+      "longitudinal_velocity": 0.6,
       "max_num_iterations": 1000,
       "max_value": 1000.0,
       "softminmax_cutoff": 0.01,
       "softminmax_order": 20,
       "solver_tolerance": 1e-06,
-      "transversal_velocity": 1.0,
+      "transversal_velocity": 0.4,
       "use_soft_update": true
     },
     "ground_truth": "../data/preprocessed/patient_01/synthetic_angles_coarse.npy",
@@ -42,17 +42,17 @@
       "__type__": "NearestNeighborInterpolationStrategy"
     },
     "minimum_eigenvalue": 1e-06,
-    "num_eigenvalues": 1000,
+    "num_eigenvalues": 800,
     "observations": {
       "__type__": "ObservationSamplingSettings",
-      "noise_variance": 0.001,
+      "noise_variance": 0.01,
       "num_observations": 1000,
       "seed": 0
     },
     "oversampling": 20,
     "parametrization": {
       "__type__": "DoubledAngleVectorParametrization",
-      "mean_length": 0.65,
+      "mean_length": 0.4,
       "smoothing_length": 0.1
     },
     "patient": "patient_01",
@@ -60,8 +60,8 @@
       "__type__": "PriorParameters",
       "kappa": 0.1,
       "seed": 0,
-      "tau": 5.0
+      "tau": 7.0
     },
-    "prior_mean_angle": 0.0
+    "prior_mean_angle": -0.17453292519943295
   }
 }

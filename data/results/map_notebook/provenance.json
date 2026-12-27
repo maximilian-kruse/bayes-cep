@@ -1,40 +1,40 @@
 {
   "code": {
-    "commit": "73c95399dab9e3bb47fc5e35037a8f0700fd49ba",
-    "diff_sha256": "56c4f28cf6578e8bd19e54c9cedf9a608780cb92afc41ea19bf290e9ddb602a2",
+    "commit": "78a9e51532190fcdcc756183858763e5cd0afdc0",
+    "diff_sha256": "feded86f5fc73a96dad8d6fbb4fe25bf9b18deadf97d2cf451963a6ba566fb55",
     "dirty": true
   },
-  "created_utc": "2026-12-22T19:34:50+00:00",
+  "created_utc": "2026-12-27T08:39:03+00:00",
   "description": "map_notebook",
   "environment": {
-    "platform": "Linux-7.3.9-300.fc45.x86_64-x86_64-with-glibc2.44",
+    "platform": "Linux-7.3.11-300.fc45.x86_64-x86_64-with-glibc2.44",
     "python": "3.14.6"
   },
   "input_sha256": {
     "basis_coarse.npy": "2b16c5c2058caf11dd907c449a8ed4aaa397611aa6c4d3366b4efde3d73bcb87",
-    "ground_truth": "c2ccce28af55cf00811dac214dc68cff162b359556fbbf99cc8fa0f62de70f8f",
-    "mesh_coarse.vtu": "b2b0b1f664a34624630405aac8d9fdf7f8ba5daca6e070ebd08132f48b8a34a5",
+    "ground_truth": "bd2d74feaa21c24b960b41927b2e6a94f6ba88214dd71949277bdfe59e416e98",
+    "mesh_coarse.vtu": "4771a039fa30271afce067a5239a37e3bbc3afd3e5e4a6e0fb8b97bc66c21bbf",
     "mesh_fine.vtu": "e8ce34f1eaf49ed783d0f290d3928d2da35219f536e1b16a50ac7ef35467991a"
   },
   "note": "",
   "output_sha256": {
-    "map_estimate.npy": "74775d74fe2d7cd045ba6b004b55844af9b9637285ad22ea6005ef798bb862de",
-    "map_gradient_norm_history.npy": "318bd67ff72ea4a5906d7b7f76d69f32f9241df19a14bcdd45e0907ac9a9e830",
-    "map_loss_history.npy": "f15e8bdc29c5a1ebfeaf6f22075f777dfb3f4f6413ac2a15e1a719a0d79c3302"
+    "map_estimate.npy": "fc772148bbd45375fe4994711efc64a43a9c7bf3a8cba3d4b22a4d034ce4bc71",
+    "map_gradient_norm_history.npy": "2323e6880f46e0d4c570415926969cc6bbe0c8ea4891a13a90ffadbd4b575bc2",
+    "map_loss_history.npy": "43f54d3a827313692cc6351628d899a6da56690d78da0d0b048815a1db977f7b"
   },
   "settings": {
     "dimension_scaling_factor": 0.001,
     "eikonal": {
-      "longitudinal_velocity": 1.5,
+      "longitudinal_velocity": 0.6,
       "max_num_iterations": 1000,
       "max_value": 1000.0,
       "softminmax_cutoff": 0.01,
       "softminmax_order": 20,
       "solver_tolerance": 1e-06,
-      "transversal_velocity": 1.0,
+      "transversal_velocity": 0.4,
       "use_soft_update": true
     },
-    "ground_truth": "../data/preprocessed/patient_01/synthetic_vector_coarse.npy",
+    "ground_truth": "../data/preprocessed/patient_01/synthetic_angles_coarse.npy",
     "initial_guess": {
       "__type__": "PriorSampleInitialGuess",
       "scale": 1.0,
@@ -46,7 +46,7 @@
     },
     "observations": {
       "__type__": "ObservationSamplingSettings",
-      "noise_variance": 0.001,
+      "noise_variance": 0.01,
       "num_observations": 1000,
       "seed": 0
     },
@@ -59,7 +59,9 @@
       },
       "lbfgs_settings": {
         "__type__": "CMLBFGSSettings",
-        "gradient_norm_tolerance": 100.0,
+        "gradient_norm_tolerance": null,
+        "loss_decrease_tolerance": 0.5,
+        "loss_decrease_window": 25,
         "maximum_num_iterations": 1000,
         "memory_size": 10
       },
@@ -79,7 +81,7 @@
     },
     "parametrization": {
       "__type__": "DoubledAngleVectorParametrization",
-      "mean_length": 0.65,
+      "mean_length": 0.4,
       "smoothing_length": 0.1
     },
     "patient": "patient_01",
@@ -87,8 +89,8 @@
       "__type__": "PriorParameters",
       "kappa": 0.1,
       "seed": 0,
-      "tau": 5.0
+      "tau": 7.0
     },
-    "prior_mean_angle": 0.0
+    "prior_mean_angle": -0.17453292519943295
   }
 }

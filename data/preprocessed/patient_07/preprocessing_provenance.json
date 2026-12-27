@@ -1,0 +1,36 @@
+{
+  "code": {
+    "commit": "f0254d4f250c9ff41d2c833809820fcdc44ced6e",
+    "diff_sha256": "61f635c0ee4cfed27a3559727c2282473355b8d22f9652f439f714397ddca90c",
+    "dirty": true
+  },
+  "created_utc": "2026-12-27T07:39:07+00:00",
+  "description": "notebooks/data_preprocessing.ipynb: tag repair, global bases, smoothed angle fields and the coarse mesh of one raw patient mesh.",
+  "environment": {
+    "platform": "Linux-7.3.11-300.fc45.x86_64-x86_64-with-glibc2.44",
+    "python": "3.14.6"
+  },
+  "input_sha256": {
+    "raw_mesh": "6ddf7bc5ce17d96c23f032739db0c7c585e9feb432bf64ba403066ffb96a5cd3"
+  },
+  "note": "",
+  "output_sha256": {
+    "basis_coarse.npy": "3b6c7ac4400ca88fb787e3e4f0ed6baf85bccbed3cbe7b54da795c75e6e0da3f",
+    "basis_fine.npy": "56643ca9a8fc34040ac72b33addecf1a0b0649cf5da7bcc9f7698bfabb09d3e2",
+    "mesh_coarse.vtu": "3a72ecf022fa55553923b2de2f74dd470e9f428988572be6a9493c2064caeb29",
+    "mesh_fine.vtu": "d7d25667603bd24f2a7969754b25fae8492ea8a74ef3d6eb032a0f49a3bcf977",
+    "raw_angles_fine.npy": "4e7338ba41f9137855486bce431de25ca06ea76e016e4c951310933a1cdc65cf",
+    "smoothed_angles_coarse.npy": "109f24dc803ae501dd662829986ba1ca73beb5e86854d59742f096661e58a5a9",
+    "smoothed_angles_fine.npy": "e9f333831316688642ba170e3e4592d95b8ff9e902ca1c744b6dd74f575aca7a"
+  },
+  "settings": {
+    "body_tag": 11,
+    "decimation_factor": 0.75,
+    "dimension_scaling_factor": 0.001,
+    "exterior_boundary_radius": 10.0,
+    "num_mesh_smoothing_iterations": 20,
+    "patient": "07",
+    "smoothed_quantity": "fiber tensor",
+    "smoothing_scale_in_edge_lengths": 2.0
+  }
+}

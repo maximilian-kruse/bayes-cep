@@ -1,17 +1,17 @@
 {
   "code": {
-    "commit": "e17a7446f35751f119ba51408bace1411a96f0e4",
-    "diff_sha256": "b29921be035d3d8cf46c6e24b43f903740fe102b0caad097876a7587c17d26d0",
+    "commit": "f0254d4f250c9ff41d2c833809820fcdc44ced6e",
+    "diff_sha256": "c010acdbe5b1d4379d530e8465e8197f5eeabc5657b1a3ecb1c5f5da090d5a30",
     "dirty": true
   },
-  "created_utc": "2026-12-20T10:03:53+00:00",
+  "created_utc": "2026-12-27T07:39:34+00:00",
   "description": "notebooks/uac_transfer.ipynb: universal atrial coordinates of the coarse mesh.",
   "environment": {
-    "platform": "Linux-7.3.9-300.fc45.x86_64-x86_64-with-glibc2.44",
+    "platform": "Linux-7.3.11-300.fc45.x86_64-x86_64-with-glibc2.44",
     "python": "3.14.6"
   },
   "input_sha256": {
-    "mesh_coarse.vtu": "699fb842147b803a213d775098a8b6b663081f0dd6f9231719941c256d3b01ba"
+    "mesh_coarse.vtu": "60e6e68d42da85092cdcb6b3efa43ed0b2e7afd20c5fce6d7563d6bddf2bd7f2"
   },
   "note": "",
   "output_sha256": {

@@ -1,4 +1,4 @@
-"""Synthetic observations, axial smoothing, the angle convention and the mesh downsampling."""
+"""Synthetic observations, fiber smoothing, the angle convention and the mesh downsampling."""
 
 from typing import cast
 
@@ -9,7 +9,7 @@ from ls_bayesian.posterior.interfaces import ParameterToSolutionMap
 
 from bayes_cep.mesh.topology import get_triangle_connectivity
 from bayes_cep.preprocessing.angle_field import compute_angle_from_fiber_vectors
-from bayes_cep.preprocessing.axial_smoothing import smooth_axial_angle_field
+from bayes_cep.preprocessing.axial_smoothing import smooth_fiber_field
 from bayes_cep.preprocessing.mesh_downsampling import FIBER_ARRAY_NAME, downsample_tagged_mesh
 from bayes_cep.preprocessing.synthetic_observations import (
     ObservationSamplingSettings,
@@ -58,36 +58,63 @@ def test_noise_has_the_requested_variance() -> None:
 
 
 # ==================================================================================================
-def test_smoothing_leaves_a_constant_field_unchanged(square_mesh: pv.UnstructuredGrid) -> None:
-    angles, coherence = smooth_axial_angle_field(
-        square_mesh, np.full(square_mesh.n_points, 0.4), scale=0.3
-    )
+def _planar_fibers(angles: np.ndarray) -> np.ndarray:
+    return np.stack([np.cos(angles), np.sin(angles), np.zeros_like(angles)], axis=1)
 
-    np.testing.assert_allclose(angles, 0.4, atol=1e-10)
+
+def test_smoothing_leaves_a_constant_field_unchanged(square_mesh: pv.UnstructuredGrid) -> None:
+    fibers = _planar_fibers(np.full(square_mesh.n_cells, 0.4))
+
+    smoothed, coherence = smooth_fiber_field(square_mesh, fibers, scale=0.3)
+
+    np.testing.assert_allclose(smoothed, fibers, atol=1e-10)
     np.testing.assert_allclose(coherence, 1.0, atol=1e-10)
 
 
-def test_smoothing_does_not_see_the_branch_of_the_angles(
+def test_smoothing_does_not_see_the_sign_of_the_fibers(
     square_mesh: pv.UnstructuredGrid, rng: np.random.Generator
 ) -> None:
-    field = rng.uniform(-0.5, 0.5, square_mesh.n_points)
-    flipped = field + np.pi * rng.integers(0, 2, square_mesh.n_points)
+    fibers = _planar_fibers(rng.uniform(-0.5, 0.5, square_mesh.n_cells))
+    signs = rng.choice([-1.0, 1.0], size=(square_mesh.n_cells, 1))
 
-    smooth, _ = smooth_axial_angle_field(square_mesh, field, scale=0.3)
-    smooth_flipped, _ = smooth_axial_angle_field(square_mesh, flipped, scale=0.3)
+    smoothed, coherence = smooth_fiber_field(square_mesh, fibers, scale=0.3)
+    flipped, flipped_coherence = smooth_fiber_field(square_mesh, signs * fibers, scale=0.3)
 
-    np.testing.assert_allclose(wrap_axial_angles(smooth - smooth_flipped), 0.0, atol=1e-10)
+    np.testing.assert_allclose(flipped, signs * smoothed, atol=1e-10)
+    np.testing.assert_allclose(flipped_coherence, coherence, atol=1e-10)
 
 
-def test_smoothing_with_scale_zero_only_wraps_the_field(
+def test_smoothing_rotates_with_the_surface(
     square_mesh: pv.UnstructuredGrid, rng: np.random.Generator
 ) -> None:
-    field = rng.uniform(-6.0, 6.0, square_mesh.n_points)
+    """No basis enters: rotating mesh and fibers rotates the result."""
+    curved = square_mesh.copy()
+    curved.points[:, 2] = 0.3 * curved.points[:, 0] ** 2
+    fibers = rng.normal(size=(curved.n_cells, 3))
+    rotation = np.linalg.qr(rng.normal(size=(3, 3)))[0]
+    rotated = curved.copy()
+    rotated.points = curved.points @ rotation.T
 
-    angles, coherence = smooth_axial_angle_field(square_mesh, field, scale=0.0)
+    smoothed, coherence = smooth_fiber_field(curved, fibers, scale=0.3)
+    of_rotated, coherence_of_rotated = smooth_fiber_field(rotated, fibers @ rotation.T, scale=0.3)
 
-    np.testing.assert_allclose(wrap_axial_angles(angles - field), 0.0, atol=1e-10)
-    np.testing.assert_allclose(coherence, 1.0)
+    # Single-precision mesh coordinates
+    np.testing.assert_allclose(of_rotated, smoothed @ rotation.T, atol=1e-4)
+    np.testing.assert_allclose(coherence_of_rotated, coherence, atol=1e-4)
+
+
+def test_smoothing_in_a_plane_averages_the_doubled_angles(
+    square_mesh: pv.UnstructuredGrid, rng: np.random.Generator
+) -> None:
+    angles = rng.uniform(-0.5, 0.5, square_mesh.n_cells)
+
+    smoothed, coherence = smooth_fiber_field(square_mesh, _planar_fibers(angles), scale=100.0)
+
+    # A scale far beyond the mesh gives the area-weighted mean, and all triangles have one area
+    resultant = np.mean(np.exp(2j * angles))
+    mean_fiber = _planar_fibers(np.full(angles.shape, np.angle(resultant) / 2))
+    np.testing.assert_allclose(np.abs(np.sum(smoothed * mean_fiber, axis=1)), 1.0, atol=1e-6)
+    np.testing.assert_allclose(coherence, np.abs(resultant), atol=1e-2)
 
 
 # ==================================================================================================

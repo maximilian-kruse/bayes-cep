@@ -2,22 +2,26 @@ r"""Convergence diagnostics of MCMC samples of fiber-angle fields, for the axial
 
 The fiber angle is only defined modulo $\pi$ (see `bayes_cep.statistics.axial_statistics`), so the
 autocorrelation of the raw angle is meaningless: a chain that hops between $\theta$ and
-$\theta \pm \pi$ would look uncorrelated although it describes one orientation. As in
-`bayes_cep.statistics.correlation_length`, each vertex is therefore represented by
+$\theta \pm \pi$ would look uncorrelated although it describes one orientation. Each vertex is
+therefore represented by
 
 $$
-s_t = \sin\bigl(2(\theta_t - \mu)\bigr),
+s_t = \sin\bigl(2(\theta_t - \mu)\bigr), \qquad c_t = \cos\bigl(2(\theta_t - \mu)\bigr),
 $$
 
-with $\mu$ the axial mean of the chain(s) at that vertex. $s$ is invariant under
-$\theta \to \theta + \pi$, and for a concentrated posterior $s \approx 2(\theta - \mu)$, so that its
-effective sample size is that of the angle itself.
+with $\mu$ the axial mean of the chain(s) at that vertex. Both are invariant under
+$\theta \to \theta + \pi$. For a concentrated posterior $s \approx 2(\theta - \mu)$, so that its
+effective sample size is that of the angle itself; but $s$ alone is not one-to-one (the deviations
+$\delta$ and $\pi/2 - \delta$ agree), so chains in different orientations can look alike in $s$. The
+pair $(s, c)$ determines the axial angle, and every diagnostic is computed for both: reported are
+the smaller effective sample size, the larger R-hat and the autocorrelation of the component with
+the smaller effective sample size.
 
-The effective sample size and the autocorrelation of $s$ are those of `ls_bayesian.mcmc.diagnostics`
+The effective sample size and the autocorrelation are those of `ls_bayesian.mcmc.diagnostics`
 (Vehtari et al., 2021; split chains, Geyer's initial monotone sequence). The vertices are processed
 in blocks: for each block the angles of all samples are read (from a Zarr chain on disk only the
-chunks of these vertices), transformed to $s$ and passed on, so memory is $O(M N b)$ for $M$ chains
-of $N$ samples and a block of $b$ vertices, independent of the number of vertices.
+chunks of these vertices), transformed and passed on, so memory is $O(M N b)$ for $M$ chains of $N$
+samples and a block of $b$ vertices, independent of the number of vertices.
 
 The chains of several runs are pooled from what each of them recorded (`pool_chain_moments`: the
 axial mean and variance, a between/within R-hat estimate and the sum of the effective sample sizes)
@@ -62,9 +66,9 @@ def compute_axial_effective_sample_size(
 ) -> NDArray[np.float64]:
     r"""Compute the effective sample size of angle samples, per vertex.
 
-    The effective sample size of $s = \sin(2(\theta - \mu))$ with $\mu$ the axial mean over all
-    chains and samples after the burn-in; see
-    `ls_bayesian.mcmc.diagnostics.compute_effective_sample_size` for the estimator. The
+    The smaller of the effective sample sizes of $\sin(2(\theta - \mu))$ and
+    $\cos(2(\theta - \mu))$, with $\mu$ the axial mean over all chains and samples after the
+    burn-in; see `ls_bayesian.mcmc.diagnostics.compute_effective_sample_size` for the estimator. The
     autocorrelation time of a vertex is $M N / \mathrm{ESS}$ for the $M N$ samples of the (half-)
     chains used.
 
@@ -91,8 +95,13 @@ def compute_axial_effective_sample_size(
         burn_in,
         vertex_indices,
         vertex_block_size,
-        lambda sines: ls_bayesian_diagnostics.compute_effective_sample_size(
-            sines, split=split, component_block_size=vertex_block_size
+        lambda sines, cosines: np.minimum(
+            *(
+                ls_bayesian_diagnostics.compute_effective_sample_size(
+                    values, split=split, component_block_size=vertex_block_size
+                )
+                for values in (sines, cosines)
+            )
         ),
         np.concatenate,
     )
@@ -108,8 +117,9 @@ def compute_axial_autocorrelation(
     r"""Compute the autocorrelation function of angle samples, per vertex.
 
     The pooled autocorrelation (see `ls_bayesian.mcmc.diagnostics.compute_autocorrelation`) of
-    $s = \sin(2(\theta - \mu))$, not of the raw angle, which is meaningless modulo $\pi$. The result
-    has one row per lag, so its size is the number of samples times the number of vertices: select
+    $\sin(2(\theta - \mu))$ or $\cos(2(\theta - \mu))$, per vertex that of the two with the smaller
+    effective sample size, not of the raw angle, which is meaningless modulo $\pi$. The result has
+    one row per lag, so its size is the number of samples times the number of vertices: select
     the vertices of interest with `vertex_indices`.
 
     Args:
@@ -135,11 +145,30 @@ def compute_axial_autocorrelation(
         burn_in,
         vertex_indices,
         vertex_block_size,
-        lambda sines: ls_bayesian_diagnostics.compute_autocorrelation(
-            sines, split=split, component_block_size=vertex_block_size
+        lambda sines, cosines: _compute_slower_autocorrelation(
+            sines, cosines, split, vertex_block_size
         ),
         lambda results: np.concatenate(results, axis=1),
     )
+
+
+def _compute_slower_autocorrelation(
+    sines: list[np.ndarray], cosines: list[np.ndarray], split: bool, block_size: int
+) -> np.ndarray:
+    """Per vertex the autocorrelation of the component with the smaller effective sample size."""
+    sizes, autocorrelations = [], []
+    for values in (sines, cosines):
+        sizes.append(
+            ls_bayesian_diagnostics.compute_effective_sample_size(
+                values, split=split, component_block_size=block_size
+            )
+        )
+        autocorrelations.append(
+            ls_bayesian_diagnostics.compute_autocorrelation(
+                values, split=split, component_block_size=block_size
+            )
+        )
+    return np.where(sizes[1] < sizes[0], autocorrelations[1], autocorrelations[0])
 
 
 def _map_over_vertex_blocks(
@@ -147,10 +176,10 @@ def _map_over_vertex_blocks(
     burn_in: int,
     vertex_indices: NDArray[np.integer] | None,
     vertex_block_size: int,
-    diagnostic: Callable[[list[np.ndarray]], np.ndarray],
+    diagnostic: Callable[[list[np.ndarray], list[np.ndarray]], np.ndarray],
     join: Callable[[list[np.ndarray]], np.ndarray],
 ) -> np.ndarray:
-    r"""Apply `diagnostic` to the sine deviations of each block of vertices and join the results.
+    r"""Apply `diagnostic` to the sine and cosine of the doubled deviations of blocks of vertices.
 
     The axial mean of a block is that of all its samples after the burn-in, of all chains; the
     burn-in is already removed from the arrays handed to `diagnostic`.
@@ -174,7 +203,12 @@ def _map_over_vertex_blocks(
         angles = [read_columns(chain, burn_in, columns) for chain in chains]
         resultant = np.mean([np.exp(2j * block).mean(axis=0) for block in angles], axis=0)
         axial_mean = np.angle(resultant) / 2
-        results.append(diagnostic([compute_axial_sine_deviation(b, axial_mean) for b in angles]))
+        results.append(
+            diagnostic(
+                [compute_axial_sine_deviation(block, axial_mean) for block in angles],
+                [np.cos(2.0 * (block - axial_mean)) for block in angles],
+            )
+        )
     return join(results)
 
 
@@ -265,8 +299,9 @@ def compute_axial_r_hat(
 ) -> NDArray[np.float64]:
     r"""Compute the R-hat of angle samples, per vertex.
 
-    The R-hat of $s = \sin(2(\theta - \mu))$ with $\mu$ the axial mean over all chains and samples
-    after the burn-in; see `ls_bayesian.mcmc.diagnostics.compute_r_hat` for the estimator.
+    The larger of the R-hats of $\sin(2(\theta - \mu))$ and $\cos(2(\theta - \mu))$, with $\mu$ the
+    axial mean over all chains and samples after the burn-in; see
+    `ls_bayesian.mcmc.diagnostics.compute_r_hat` for the estimator.
 
     Args:
         chains (Sequence[SampleArray]): Angle samples in radians of chains of equal shape
@@ -290,8 +325,13 @@ def compute_axial_r_hat(
         burn_in,
         vertex_indices,
         vertex_block_size,
-        lambda sines: ls_bayesian_diagnostics.compute_r_hat(
-            sines, split=split, component_block_size=vertex_block_size
+        lambda sines, cosines: np.maximum(
+            *(
+                ls_bayesian_diagnostics.compute_r_hat(
+                    values, split=split, component_block_size=vertex_block_size
+                )
+                for values in (sines, cosines)
+            )
         ),
         np.concatenate,
     )

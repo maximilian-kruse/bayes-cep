@@ -27,6 +27,8 @@ from numpy.typing import NDArray
 
 from bayes_cep.statistics.axial_statistics import compute_axial_data_diff
 from bayes_cep.statistics.posterior_calibration import (
+    CALIBRATED_MEAN_ERROR_PER_STD,
+    CALIBRATED_MEDIAN_ERROR_PER_STD,
     COVERAGE_MULTIPLES,
     compute_binned_error_against_std,
     compute_coverage,
@@ -150,8 +152,8 @@ def plot_error_against_standard_deviation(
 
     The simplices are sorted by their standard deviation into `ERROR_AGAINST_STD_NUM_BINS` bins of
     equal size (logarithmic axes). An informative standard deviation gives curves that rise with the
-    diagonal: the error grows in proportion to it. For a calibrated Gaussian the mean error is
-    $0.80\\,s$ and the median error $0.67\\,s$ in every bin.
+    reference lines: the error grows in proportion to it. The lines are those of a calibrated
+    Gaussian, mean error $0.80\\,s$ and median error $0.67\\,s$.
 
     Args:
         summary (PosteriorSummary): The summary, per simplex.
@@ -168,7 +170,18 @@ def plot_error_against_standard_deviation(
         [
             Line(std_degrees, np.degrees(binned.error_mean), "Mean error", "o-"),
             Line(std_degrees, np.degrees(binned.error_median), "Median error", "s-"),
-            Line(std_degrees, std_degrees, "Error = standard deviation", "k--"),
+            Line(
+                std_degrees,
+                CALIBRATED_MEAN_ERROR_PER_STD * std_degrees,
+                "Calibrated mean error",
+                "k--",
+            ),
+            Line(
+                std_degrees,
+                CALIBRATED_MEDIAN_ERROR_PER_STD * std_degrees,
+                "Calibrated median error",
+                "k:",
+            ),
         ],
         title="Error of the posterior mean against the standard deviation",
         x_label=plot_labels.AXIAL_STANDARD_DEVIATION,

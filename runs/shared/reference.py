@@ -7,7 +7,7 @@ value a run uses unless stated otherwise, read this module and nothing else.
 The data locations (meshes, basis vectors, the directory of the preprocessed data, the initial
 state of a chain) are arguments, set by the study module or script that builds a config. The values
 are those of the reference patient: the calibrated prior (kappa 0.15, tau 5), 1000 observations with
-noise variance 1e-3 and a pacing site that is a vertex of the fine mesh, mapped to the coarse one.
+noise variance 1e-2 and a pacing site that is a vertex of the fine mesh, mapped to the coarse one.
 The fiber is parametrized by the doubled-angle vector (`reference_parametrization`); the MAP
 runs start at a draw of the prior, since the direction of the vector is undefined at zero.
 
@@ -71,7 +71,7 @@ from runs.shared.project import PROJECT
 
 # Data
 NUM_OBSERVATIONS = 1000
-NOISE_VARIANCE = 1e-3
+NOISE_VARIANCE = 1e-2
 OBSERVATION_SEED = 0
 
 # Eikonal forward model of the patient mesh: the pacing site is this vertex of the fine mesh (that
@@ -210,8 +210,8 @@ def reference_eikonal_settings(
     """
     return EikonalSolverSettings(
         initial_site_ind=find_initial_site_on_coarse_mesh(fine_mesh_path, coarse_mesh_path),
-        longitudinal_velocity=1.5,
-        transversal_velocity=1.0,
+        longitudinal_velocity=0.6,
+        transversal_velocity=0.4,
         solver_tolerance=1e-6,
         max_num_iterations=1000,
         max_value=1000.0,
@@ -296,7 +296,7 @@ def reference_moment_fit_config(mesh_path: Path, angle_field_path: Path) -> Mome
             distance_bin_edges=MOMENT_FIT_DISTANCE_BIN_EDGES,
             num_fitted_bins=MOMENT_FIT_NUM_FITTED_BINS,
             num_pairs=MOMENT_FIT_NUM_PAIRS,
-            distance_metric=DistanceMetric.EUCLIDEAN,
+            distance_metric=DistanceMetric.GEODESIC,
             num_source_simplices=MOMENT_FIT_NUM_SOURCE_SIMPLICES,
             concentration_weight=MOMENT_FIT_CONCENTRATION_WEIGHT,
             num_prior_samples=MOMENT_FIT_NUM_PRIOR_SAMPLES,

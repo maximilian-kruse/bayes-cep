@@ -110,8 +110,8 @@ ratio of the approximation is truncated.
 ({mod}`bayes_cep.mcmc.builder`; the algorithm is the type of the settings). The posterior is far
 from Gaussian, so the Laplace approximation is a proposal (pCN) or a preconditioner (MALA, HMC),
 not a replacement, and the step widths of the preconditioned samplers must be small. The
-diagnostics (effective sample size, autocorrelation, R-hat) are computed on the sine deviation of
-the axial angle ({doc}`conventions`).
+diagnostics (effective sample size, autocorrelation, R-hat) are computed on the sine and the cosine of
+the doubled deviation of the axial angle from its mean, and the worse of the two is reported ({doc}`conventions`).
 
 ## Data generation
 

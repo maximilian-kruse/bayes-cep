@@ -33,6 +33,10 @@ from numpy.typing import NDArray
 from scipy.stats import norm
 
 COVERAGE_MULTIPLES = (1.0, 2.0)
+# Mean and median absolute error of a calibrated Gaussian, in units of its standard deviation; they
+# hold for a standard deviation well below 45 degrees, where wrapping the angle does not matter
+CALIBRATED_MEAN_ERROR_PER_STD = float(np.sqrt(2.0 / np.pi))
+CALIBRATED_MEDIAN_ERROR_PER_STD = float(norm.ppf(0.75))
 
 
 def _validate_error_and_std(

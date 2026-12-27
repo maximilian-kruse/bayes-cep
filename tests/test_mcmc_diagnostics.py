@@ -1,8 +1,8 @@
 """The axial wrappers of the chain diagnostics and the pooling of chains.
 
 The estimators themselves (effective sample size, R-hat) are those of `ls_bayesian`; what is
-tested is that the wrappers feed them the sine deviation about the pooled axial mean, in blocks, and
-that the pooling of chains is consistent.
+tested is that the wrappers feed them the sine and cosine of the deviation about the pooled axial
+mean, in blocks, and take the worse of the two, and that the pooling of chains is consistent.
 """
 
 from collections.abc import Callable
@@ -66,6 +66,21 @@ def test_r_hat_separates_agreeing_from_shifted_chains(rng: np.random.Generator) 
 
     assert agreeing.max() < 1.05
     assert shifted.min() > 1.5
+
+
+def test_r_hat_sees_chains_that_agree_in_the_sine_of_the_deviation(
+    rng: np.random.Generator,
+) -> None:
+    # The pooled axial mean is zero, and the last two chains have the same sine of the doubled
+    # deviation (30 and 60 degrees) and differ only in its cosine
+    def chain(degrees: float) -> np.ndarray:
+        return np.radians(degrees) + 0.01 * rng.normal(size=(NUM_SAMPLES, NUM_VERTICES))
+
+    r_hat = compute_axial_r_hat([chain(-45.0), chain(-45.0), chain(30.0), chain(60.0)])
+    only_the_alike = compute_axial_r_hat([chain(30.0), chain(60.0)])
+
+    assert r_hat.min() > 1.5
+    assert only_the_alike.min() > 1.5
 
 
 def test_credible_interval_is_the_quantile_interval_of_the_thinned_samples(

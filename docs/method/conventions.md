@@ -12,11 +12,13 @@ for both.
   $\tfrac{1}{2}\sqrt{-2\ln R}$ with $R$ the length of the mean of $z$
   ({mod}`bayes_cep.statistics.axial_statistics`).
 - Differences are wrapped onto $(-\pi/2, \pi/2]$, so an axial error never exceeds $90^\circ$.
-- The autocorrelation and effective sample size of a chain are computed on
-  $s = \sin(2(\alpha - \mu))$ with $\mu$ the axial mean. $s$ is invariant under $\alpha \to \alpha +
-  \pi$ and close to $2(\alpha - \mu)$ for a concentrated posterior
+- The effective sample size, autocorrelation and R-hat of a chain are computed on
+  $s = \sin(2(\alpha - \mu))$ and $c = \cos(2(\alpha - \mu))$ with $\mu$ the axial mean. Both are
+  invariant under $\alpha \to \alpha + \pi$; $s$ is close to $2(\alpha - \mu)$ for a concentrated
+  posterior but not one-to-one, which the pair is. Reported is the worse of the two
   ({mod}`bayes_cep.mcmc.diagnostics`).
-- Smoothing averages $z$, not the angle ({mod}`bayes_cep.preprocessing.axial_smoothing`).
+- Smoothing of a fiber field averages the tensor $f \otimes f$ of the fiber vectors, not the angle,
+  and needs no basis ({mod}`bayes_cep.preprocessing.axial_smoothing`).
 
 The *prior* is a Gaussian on the parameter of the fiber field (the real-valued angle, or the
 components of the doubled-angle vector, see {doc}`model`); only the summaries are axial, computed on

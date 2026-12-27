@@ -1,21 +1,21 @@
-r"""Smoothing of an axial fiber-angle field on a triangular surface mesh.
+r"""Smoothing of a fiber field on a triangular surface mesh.
 
-A fiber direction is axial, so angles and vectors cannot be averaged directly: a vector and its
-negative are the same fiber, and their average is zero. The field is therefore smoothed as the
-doubled-angle unit vector $z = e^{2i\theta}$, which is the same for $\theta$ and $\theta + \pi$, and
-the smoothed angle is half the angle of the smoothed $z$.
+A fiber direction is axial: a vector and its negative are the same fiber, and their average is zero.
+The field is therefore smoothed as the structure tensor $T = f \otimes f$ of the unit fibers, which
+is the same for $f$ and $-f$ and needs no basis of the tangent planes. The smoothed fiber of a
+triangle is the principal eigenvector of $P T_s P$, with $T_s$ the smoothed tensor and
+$P = I - n n^\top$ the projection onto its tangent plane. In a single tangent plane this is the same
+as smoothing the doubled-angle vector $e^{2i\theta}$.
 
-The smoothing is the heat equation on the surface, $\partial_t z = \Delta z$, for the time
-$t = s^2 / 2$ (a Gaussian of standard deviation $s$ in the surface distance, in the flat limit). It
-follows the surface, so a neighborhood does not reach across a thin wall or between two nearby
-veins, and the boundary of the mesh has no flux. The Laplacian is the finite element one of the
-mesh (cotangent weights) with a lumped mass matrix, and the time is split into several implicit
-steps, which approximates the Gaussian kernel much better than one step.
+The smoothing is the heat equation on the surface, $\partial_t T = \Delta T$ for every component,
+for the time $t = s^2 / 2$ (a Gaussian of standard deviation $s$ in the surface distance, in the
+flat limit). It follows the surface, so a neighborhood does not reach across a thin wall or between
+two nearby veins, and the boundary of the mesh has no flux. The Laplacian is the finite element one
+of the mesh (cotangent weights) with a lumped mass matrix, and the time is split into several
+implicit steps, which approximates the Gaussian kernel much better than one step.
 
 Functions:
-    smooth_axial_angle_field: Smooth a per-vertex angle field; also returns the local coherence.
-    smooth_fiber_field: Smooth a per-simplex fiber vector field; also returns the vertex angles and
-        the coherence.
+    smooth_fiber_field: Smooth a per-simplex fiber vector field; also returns the local coherence.
 """
 
 import numpy as np
@@ -25,117 +25,91 @@ from numpy.typing import NDArray
 from scipy.sparse.linalg import splu
 
 from bayes_cep.mesh.topology import get_triangle_connectivity
-from bayes_cep.preprocessing.angle_field import (
-    compute_angle_from_fiber_vectors,
-    interpolate_simplex_field_to_vertices,
-)
 
 COTANGENT_DEGENERACY_TOLERANCE = 1e-12
-
-
-def smooth_axial_angle_field(
-    mesh: pv.UnstructuredGrid,
-    vertex_angles: NDArray[np.float64],
-    scale: float,
-    num_steps: int = 8,
-) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    r"""Smooth a per-vertex axial angle field on a surface mesh.
-
-    Args:
-        mesh (pv.UnstructuredGrid): Triangular surface mesh; not modified.
-        vertex_angles (np.ndarray): Angles in radians, shape `(num_vertices,)`. Only the angle
-            modulo $\pi$ matters.
-        scale (float): Standard deviation $s$ of the Gaussian smoothing, in the units of the mesh
-            coordinates. `0` returns the field wrapped onto $(-\pi/2, \pi/2]$, with full coherence.
-        num_steps (int): Number of implicit time steps the smoothing time is split into. More steps
-            approximate the Gaussian kernel better, one step gives a heavier-tailed kernel.
-            Defaults to `8`.
-
-    Returns:
-        tuple[np.ndarray, np.ndarray]: The smoothed angles in $(-\pi/2, \pi/2]$ and the coherence
-            $|z_s| \in [0, 1]$, both of shape `(num_vertices,)`. The coherence is one where the
-            neighboring directions agree and near zero where they cancel, and the angle is not
-            meaningful there.
-
-    Raises:
-        ValueError: If `vertex_angles` does not have one entry per vertex, `scale` is negative or
-            `num_steps` is not positive.
-    """
-    if vertex_angles.shape != (mesh.n_points,):
-        raise ValueError(
-            f"Got angles of shape {vertex_angles.shape} for a mesh with {mesh.n_points} vertices."
-        )
-    if scale < 0.0:
-        raise ValueError(f"The smoothing scale must not be negative, got {scale}.")
-    if num_steps <= 0:
-        raise ValueError(f"The number of steps must be positive, got {num_steps}.")
-
-    doubled_angle_vectors = np.stack(
-        [np.cos(2.0 * vertex_angles), np.sin(2.0 * vertex_angles)], axis=1
-    )
-    if scale > 0.0:
-        stiffness_matrix, lumped_mass = _assemble_stiffness_and_lumped_mass(
-            mesh.points, get_triangle_connectivity(mesh)
-        )
-        step_time = scale**2 / 2.0 / num_steps
-        step_matrix = (sp.diags_array(lumped_mass) + step_time * stiffness_matrix).tocsc()
-        factorization = splu(step_matrix)
-        for _ in range(num_steps):
-            doubled_angle_vectors = factorization.solve(
-                lumped_mass[:, None] * doubled_angle_vectors
-            )
-    coherence = np.linalg.norm(doubled_angle_vectors, axis=1)
-    smoothed_angles = 0.5 * np.arctan2(doubled_angle_vectors[:, 1], doubled_angle_vectors[:, 0])
-    return smoothed_angles, coherence
 
 
 def smooth_fiber_field(
     mesh: pv.UnstructuredGrid,
     fiber_field: NDArray[np.float64],
-    basis_vectors: np.ndarray[tuple[int, int, int], np.dtype[np.float64]],
     scale: float,
     num_steps: int = 8,
-) -> tuple[
-    NDArray[np.float64],
-    NDArray[np.float64],
-    NDArray[np.float64],
-]:
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     r"""Smooth a per-simplex fiber vector field of a surface mesh.
 
-    The vectors are converted to angles against the basis vectors, moved to the vertices (axial
-    area-weighted mean), smoothed by `smooth_axial_angle_field`, and moved back to the simplices as
-    the axial mean of the three vertex angles. The result is a drop-in replacement of `fiber_field`
-    for the preprocessing; the vertex angles are the smoothed field before that last averaging.
+    The tensors $f \otimes f$ of the unit fibers are moved to the vertices (area-weighted mean),
+    smoothed by the heat equation, moved back to the simplices (mean of the three vertices) and
+    projected onto the tangent planes, where the principal eigenvector is the smoothed fiber.
 
     Args:
         mesh (pv.UnstructuredGrid): Triangular surface mesh; not modified.
-        fiber_field (np.ndarray): Per-simplex 3D fiber vectors, shape `(num_simplices, 3)`.
-        basis_vectors (np.ndarray): Local tangent-plane basis vectors per simplex, shape
-            `(num_simplices, 3, 2)`.
-        scale (float): Standard deviation of the Gaussian smoothing, in the units of the mesh
-            coordinates.
-        num_steps (int): Number of implicit time steps. Defaults to `8`.
+        fiber_field (np.ndarray): Per-simplex 3D fiber vectors, shape `(num_simplices, 3)`. Sign
+            and length do not matter.
+        scale (float): Standard deviation $s$ of the Gaussian smoothing, in the units of the mesh
+            coordinates. `0` only averages the tensors to the vertices and back.
+        num_steps (int): Number of implicit time steps the smoothing time is split into. More steps
+            approximate the Gaussian kernel better, one step gives a heavier-tailed kernel.
+            Defaults to `8`.
 
     Returns:
-        tuple[np.ndarray, np.ndarray, np.ndarray]: The smoothed unit fiber vectors, shape
-            `(num_simplices, 3)`, the smoothed vertex angles in $(-\pi/2, \pi/2]$ and the vertex
-            coherence, both of shape `(num_vertices,)`.
+        tuple[np.ndarray, np.ndarray]: The smoothed unit tangent fibers, shape
+            `(num_simplices, 3)`, with the sign closest to the input fiber, and the coherence per
+            simplex, shape `(num_simplices,)`: the difference $\lambda_1 - \lambda_2 \in [0, 1]$
+            of the two tangent eigenvalues. It is one where the neighboring directions agree and
+            near zero where they cancel, and the direction is not meaningful there.
+
+    Raises:
+        ValueError: If `fiber_field` does not have one nonzero vector per simplex, `scale` is
+            negative or `num_steps` is not positive.
     """
-    simplex_angles = compute_angle_from_fiber_vectors(
-        fiber_field, basis_vectors[..., 0], basis_vectors[..., 1]
-    )
-    vertex_angles, coherence = smooth_axial_angle_field(
-        mesh, interpolate_simplex_field_to_vertices(mesh, simplex_angles), scale, num_steps
-    )
     connectivity = get_triangle_connectivity(mesh)
-    smoothed_simplex_angles = 0.5 * np.angle(
-        np.mean(np.exp(2j * vertex_angles[connectivity]), axis=1)
+    if fiber_field.shape != (connectivity.shape[0], 3):
+        raise ValueError(
+            f"Got fibers of shape {fiber_field.shape} for {connectivity.shape[0]} simplices."
+        )
+    if scale < 0.0:
+        raise ValueError(f"The smoothing scale must not be negative, got {scale}.")
+    if num_steps <= 0:
+        raise ValueError(f"The number of steps must be positive, got {num_steps}.")
+    lengths = np.linalg.norm(fiber_field, axis=1)
+    if np.any(lengths == 0.0):
+        raise ValueError(f"{int(np.sum(lengths == 0.0))} fibers have length zero.")
+    fibers = fiber_field / lengths[:, None]
+
+    corners = np.asarray(mesh.points, dtype=np.float64)[connectivity]
+    normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    double_areas = np.linalg.norm(normals, axis=1)
+    normals /= double_areas[:, None]
+
+    weighted_tensors = double_areas[:, None] * (fibers[:, :, None] * fibers[:, None, :]).reshape(
+        -1, 9
     )
-    smoothed_fiber_field = (
-        np.cos(smoothed_simplex_angles)[:, None] * basis_vectors[..., 0]
-        + np.sin(smoothed_simplex_angles)[:, None] * basis_vectors[..., 1]
-    )
-    return smoothed_fiber_field, vertex_angles, coherence
+    vertex_tensors = np.zeros((mesh.n_points, 9))
+    vertex_weights = np.zeros(mesh.n_points)
+    for corner in range(3):
+        np.add.at(vertex_tensors, connectivity[:, corner], weighted_tensors)
+        np.add.at(vertex_weights, connectivity[:, corner], double_areas)
+    vertex_tensors /= vertex_weights[:, None]
+
+    if scale > 0.0:
+        stiffness_matrix, lumped_mass = _assemble_stiffness_and_lumped_mass(
+            mesh.points, connectivity
+        )
+        step_time = scale**2 / 2.0 / num_steps
+        step_matrix = (sp.diags_array(lumped_mass) + step_time * stiffness_matrix).tocsc()
+        factorization = splu(step_matrix)
+        for _ in range(num_steps):
+            vertex_tensors = factorization.solve(lumped_mass[:, None] * vertex_tensors)
+
+    simplex_tensors = vertex_tensors[connectivity].mean(axis=1).reshape(-1, 3, 3)
+    projectors = np.eye(3) - normals[:, :, None] * normals[:, None, :]
+    eigenvalues, eigenvectors = np.linalg.eigh(projectors @ simplex_tensors @ projectors)
+    smoothed_fibers = eigenvectors[:, :, -1]
+    opposite = np.einsum("ij,ij->i", smoothed_fibers, fibers) < 0.0
+    smoothed_fibers = np.where(opposite[:, None], -smoothed_fibers, smoothed_fibers)
+    # The smallest of the three eigenvalues is the zero of the normal direction
+    coherence = eigenvalues[:, 2] - eigenvalues[:, 1]
+    return smoothed_fibers, coherence
 
 
 def _assemble_corner_stencils(

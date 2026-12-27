@@ -44,7 +44,7 @@ class CMLBFGSStrategy:
     Pairs `CMLBFGSOptimizer` with `CameronMartinPosteriorModel`.
 
     Attributes:
-        lbfgs_settings (CMLBFGSSettings): Memory size, iteration cap, gradient-norm tolerance.
+        lbfgs_settings (CMLBFGSSettings): Memory size, iteration cap, stopping criteria.
         line_search_settings (ArmijoBacktrackingLineSearchSettings |
             StrongWolfeLineSearchSettings): Line-search settings; Armijo backtracking
             (sufficient decrease only) or strong-Wolfe (bracketing and zoom, also enforces a

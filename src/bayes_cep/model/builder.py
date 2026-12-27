@@ -96,6 +96,8 @@ def build_log_posterior(
         settings.parametrization,
     )
     likelihood = build_activation_time_likelihood(
-        settings.likelihood_settings, settings.mesh.n_points
+        settings.likelihood_settings,
+        settings.mesh.n_points,
+        len(settings.eikonal_settings.initial_site_inds),
     )
     return posterior.LogPosterior(likelihood, forward_map, prior, logger=posterior_logger)

@@ -391,7 +391,7 @@ class PooledErrors:
 
     Attributes:
         axial_error_degrees (np.ndarray): Absolute axial error [deg] on the simplices.
-        activation_time_error (np.ndarray): Activation-time error at the vertices.
+        activation_time_error (np.ndarray): Activation-time error at the vertices, of all sites.
     """
 
     axial_error_degrees: np.ndarray

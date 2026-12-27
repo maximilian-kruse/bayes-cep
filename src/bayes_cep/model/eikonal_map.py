@@ -29,7 +29,8 @@ class EikonalSolverSettings:
     There are no defaults: the reference values are in `runs.shared.reference`.
 
     Attributes:
-        initial_site_ind (int): Vertex index of the (single) pacing/activation site.
+        initial_site_inds (tuple[int, ...]): Vertex indices of the pacing/activation sites, at
+            least one. Every site is an activation of its own, with its own activation-time field.
         longitudinal_velocity (float): Conduction velocity along the fiber direction.
         transversal_velocity (float): Conduction velocity transverse to the fiber direction.
         solver_tolerance (float): Convergence tolerance for the forward solve.
@@ -41,7 +42,7 @@ class EikonalSolverSettings:
         softminmax_cutoff (float): Cutoff distance for the soft minmax approximation.
     """
 
-    initial_site_ind: int
+    initial_site_inds: tuple[int, ...]
     longitudinal_velocity: float
     transversal_velocity: float
     solver_tolerance: float
@@ -51,10 +52,19 @@ class EikonalSolverSettings:
     softminmax_order: int
     softminmax_cutoff: float
 
+    def __post_init__(self) -> None:
+        """Check that there is a site to start from."""
+        if not self.initial_site_inds:
+            raise ValueError(f"At least one initial site is needed, got {self.initial_site_inds}.")
+
+
+# For every initial site, the adjoint system and the parameter Jacobian of its solution
+type SiteDerivatives = tuple[tuple[derivator.DerivativeSolver, sp.coo_array], ...]
+
 
 # ==================================================================================================
 class _DerivativeCache:
-    """Caches the eikonax derivative structures for the most recently used parameter vectors.
+    """Caches the eikonax derivative structures (all sites) of the most recent parameter vectors.
 
     Repeated gradient evaluations at exactly the same parameter vector (e.g. a gradient requested
     twice by the caller, or Jacobian products of a Gauss-Newton product) reuse the adjoint system
@@ -69,38 +79,30 @@ class _DerivativeCache:
     CAPACITY = 3
 
     def __init__(self) -> None:
-        self._entries: list[
-            tuple[np.ndarray, derivator.DerivativeSolver, sp.coo_array]
-        ] = []  # most recently used last
+        self._entries: list[tuple[np.ndarray, SiteDerivatives]] = []  # most recently used last
 
-    def get(
-        self, parameter_vector: np.ndarray
-    ) -> tuple[derivator.DerivativeSolver, sp.coo_array] | None:
+    def get(self, parameter_vector: np.ndarray) -> SiteDerivatives | None:
         """Return the cached derivative structures if they belong to exactly `parameter_vector`."""
-        for index, (cached_vector, derivative_solver, sparse_partial_parameter) in enumerate(
-            self._entries
-        ):
+        for index, (cached_vector, site_derivatives) in enumerate(self._entries):
             if np.array_equal(parameter_vector, cached_vector):
                 self._entries.append(self._entries.pop(index))
-                return derivative_solver, sparse_partial_parameter
+                return site_derivatives
         return None
 
-    def set(
-        self,
-        parameter_vector: np.ndarray,
-        derivative_solver: derivator.DerivativeSolver,
-        sparse_partial_parameter: sp.coo_array,
-    ) -> None:
+    def set(self, parameter_vector: np.ndarray, site_derivatives: SiteDerivatives) -> None:
         """Cache the derivative structures for (a copy of) `parameter_vector`."""
-        self._entries.append(
-            (np.array(parameter_vector, copy=True), derivative_solver, sparse_partial_parameter)
-        )
+        self._entries.append((np.array(parameter_vector, copy=True), site_derivatives))
         del self._entries[: -self.CAPACITY]
 
 
 # ==================================================================================================
 class EikonalParameterToSolutionMap(interfaces.ParameterToSolutionMap):
     r"""Eikonal activation-time forward map $u = F(m)$ for a per-vertex fiber parameter.
+
+    With $K$ initial sites the same fiber field is activated $K$ times, independently. The solution
+    stacks the activation-time fields site by site, $u = [u_1; \dots; u_K]$ with
+    $u_k = F_k(m)$ per vertex, so it has $K V$ entries and vertex $i$ under site $k$ (both counted
+    from zero) is entry $kV + i$. One site is the case $K = 1$.
 
     Wraps `eikonax`'s differentiable eikonal solver as an `ls_bayesian` `ParameterToSolutionMap`:
     the parameter $m$ holds `parametrization.num_components` values per mesh vertex (a fiber angle,
@@ -146,8 +148,12 @@ class EikonalParameterToSolutionMap(interfaces.ParameterToSolutionMap):
         )
 
         self._tensor_field = self._build_tensor_field(basis_vectors, settings, parametrization)
-        self._solver = self._build_solver(vertices, simplices, settings)
-        self._derivator = derivator.PartialDerivator(self._solver)
+        # eikonax fixes the initial sites of a solver (and of its derivator) at construction
+        mesh_data = preprocessing.MeshData(vertices, simplices)
+        self._solvers = tuple(
+            self._build_solver(mesh_data, settings, site) for site in settings.initial_site_inds
+        )
+        self._derivators = tuple(derivator.PartialDerivator(s) for s in self._solvers)
         self._cache = _DerivativeCache()
 
     @staticmethod
@@ -173,9 +179,9 @@ class EikonalParameterToSolutionMap(interfaces.ParameterToSolutionMap):
 
     @staticmethod
     def _build_solver(
-        vertices: np.ndarray, simplices: np.ndarray, settings: EikonalSolverSettings
+        mesh_data: preprocessing.MeshData, settings: EikonalSolverSettings, initial_site_ind: int
     ) -> solver.Solver:
-        """The eikonax solver with a single initial site and the configured update rule."""
+        """The eikonax solver of one initial site with the configured update rule."""
         update_rule: corefunctions.AbstractUpdateRule = (
             corefunctions.SoftUpdateRule(
                 order=settings.softminmax_order, cutoff=settings.softminmax_cutoff
@@ -191,14 +197,17 @@ class EikonalParameterToSolutionMap(interfaces.ParameterToSolutionMap):
             update_rule=update_rule,
         )
         return solver.Solver(
-            preprocessing.MeshData(vertices, simplices),
+            mesh_data,
             solver_data,
-            preprocessing.InitialSites(inds=(settings.initial_site_ind,), values=(0,)),
+            preprocessing.InitialSites(inds=(initial_site_ind,), values=(0,)),
         )
 
     @override
     def evaluate_forward(self, parameter_vector: NDArray[np.float64]) -> NDArray[np.float64]:
-        """Solve the eikonal equation for the activation-time field $u = F(m)$.
+        """Solve the eikonal equation from every site for the activation times $u = F(m)$.
+
+        Returns:
+            np.ndarray: Shape `(num_sites * num_vertices,)`, site by site, float64.
 
         Raises:
             ValueError: If the parameter vector does not have `num_components * num_vertices`
@@ -208,8 +217,12 @@ class EikonalParameterToSolutionMap(interfaces.ParameterToSolutionMap):
         tensor_field_instance = self._tensor_field.assemble_field(
             self._vertex_to_simplex_matrix @ parameter_vector
         )
-        solution = self._solver.run(tensor_field_instance)
-        return np.asarray(solution.values, dtype=np.float64)
+        return np.concatenate(
+            [
+                np.asarray(site_solver.run(tensor_field_instance).values, dtype=np.float64)
+                for site_solver in self._solvers
+            ]
+        )
 
     @override
     def evaluate_gradient(
@@ -219,11 +232,15 @@ class EikonalParameterToSolutionMap(interfaces.ParameterToSolutionMap):
         adjoint_vector: NDArray[np.float64],
     ) -> NDArray[np.float64]:
         r"""Apply the transposed Jacobian $(\nabla_m F(m))^T v$ via eikonax's discrete adjoint."""
-        derivative_solver, sparse_partial_parameter = self._get_derivative_structures(
-            solution_vector, parameter_vector
+        site_derivatives = self._get_derivative_structures(solution_vector, parameter_vector)
+        # One adjoint solve per site; the sites share the parameter, so their gradients add up
+        gradient_on_cells = sum(
+            derivative_solver.solve_backward(site_adjoint).T @ sparse_partial_parameter
+            for (derivative_solver, sparse_partial_parameter), site_adjoint in zip(
+                site_derivatives, np.split(adjoint_vector, len(self._solvers)), strict=True
+            )
         )
-        adjoint_solution = derivative_solver.solve_backward(adjoint_vector)
-        return adjoint_solution.T @ sparse_partial_parameter @ self._vertex_to_simplex_matrix
+        return gradient_on_cells @ self._vertex_to_simplex_matrix
 
     @override
     def evaluate_jacobian_vector_product(
@@ -242,20 +259,24 @@ class EikonalParameterToSolutionMap(interfaces.ParameterToSolutionMap):
         Shares the cached derivative structures with `evaluate_gradient`.
 
         Args:
-            solution_vector (np.ndarray): Solution $u = F(m)$, shape `(num_vertices,)`.
+            solution_vector (np.ndarray): Solution $u = F(m)$, shape `(num_sites * num_vertices,)`.
             parameter_vector (np.ndarray): Parameter $m$, shape `(num_components * num_vertices,)`.
             direction_vector (np.ndarray): Direction $\hat m$, same shape.
 
         Returns:
-            np.ndarray: Jacobian-vector product, shape `(num_vertices,)`, float64.
+            np.ndarray: Jacobian-vector product, shape `(num_sites * num_vertices,)`, float64.
         """
-        derivative_solver, sparse_partial_parameter = self._get_derivative_structures(
-            solution_vector, parameter_vector
+        site_derivatives = self._get_derivative_structures(solution_vector, parameter_vector)
+        direction_on_cells = self._vertex_to_simplex_matrix @ direction_vector
+        return np.concatenate(
+            [
+                np.asarray(
+                    derivative_solver.solve_forward(sparse_partial_parameter @ direction_on_cells),
+                    dtype=np.float64,
+                )
+                for derivative_solver, sparse_partial_parameter in site_derivatives
+            ]
         )
-        right_hand_side = sparse_partial_parameter @ (
-            self._vertex_to_simplex_matrix @ direction_vector
-        )
-        return np.asarray(derivative_solver.solve_forward(right_hand_side), dtype=np.float64)
 
     @override
     def evaluate_hessian_vector_product(
@@ -275,22 +296,30 @@ class EikonalParameterToSolutionMap(interfaces.ParameterToSolutionMap):
         self,
         solution_vector: NDArray[np.float64],
         parameter_vector: NDArray[np.float64],
-    ) -> tuple[derivator.DerivativeSolver, sp.coo_array]:
-        """Build (or fetch cached) adjoint solver and parameter-Jacobian for `parameter_vector`."""
+    ) -> SiteDerivatives:
+        """Build (or fetch cached) adjoint solvers and parameter Jacobians of all sites."""
         cached = self._cache.get(parameter_vector)
         if cached is not None:
             return cached
         parameter_vector_on_cells = self._vertex_to_simplex_matrix @ parameter_vector
         tensor_field_instance = self._tensor_field.assemble_field(parameter_vector_on_cells)
-        output_partial_solution, output_partial_tensor = (
-            self._derivator.compute_partial_derivatives(solution_vector, tensor_field_instance)
-        )
         tensor_partial_parameter = self._tensor_field.assemble_jacobian(parameter_vector_on_cells)
-        output_partial_parameter = linalg.contract_derivative_tensors(
-            output_partial_tensor, tensor_partial_parameter
-        )
-        sparse_partial_solution = linalg.convert_to_scipy_sparse(output_partial_solution)
-        sparse_partial_parameter = linalg.convert_to_scipy_sparse(output_partial_parameter)
-        derivative_solver = derivator.DerivativeSolver(sparse_partial_solution)
-        self._cache.set(parameter_vector, derivative_solver, sparse_partial_parameter)
-        return derivative_solver, sparse_partial_parameter
+        site_derivatives = []
+        for site_derivator, site_solution in zip(
+            self._derivators, np.split(solution_vector, len(self._solvers)), strict=True
+        ):
+            output_partial_solution, output_partial_tensor = (
+                site_derivator.compute_partial_derivatives(site_solution, tensor_field_instance)
+            )
+            output_partial_parameter = linalg.contract_derivative_tensors(
+                output_partial_tensor, tensor_partial_parameter
+            )
+            sparse_partial_solution = linalg.convert_to_scipy_sparse(output_partial_solution)
+            site_derivatives.append(
+                (
+                    derivator.DerivativeSolver(sparse_partial_solution),
+                    linalg.convert_to_scipy_sparse(output_partial_parameter),
+                )
+            )
+        self._cache.set(parameter_vector, tuple(site_derivatives))
+        return tuple(site_derivatives)

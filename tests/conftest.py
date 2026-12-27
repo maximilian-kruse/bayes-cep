@@ -1,5 +1,6 @@
 """Fixtures of the tests: random numbers, the small mesh, the model and the scripts."""
 
+from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
 
@@ -25,6 +26,7 @@ from tests.helpers import (
     SQUARE_MESH_CENTER_VERTEX,
     SQUARE_MESH_SIDE,
     TRANSVERSAL_VELOCITY,
+    TWO_SITES,
     build_flat_basis_vectors,
     build_laplace_approximation,
     build_unit_square_mesh,
@@ -55,7 +57,7 @@ def square_mesh_path(tmp_path: Path, square_mesh: pv.UnstructuredGrid) -> Path:
 @pytest.fixture(scope="session")
 def eikonal_settings() -> EikonalSolverSettings:
     return EikonalSolverSettings(
-        initial_site_ind=SQUARE_MESH_CENTER_VERTEX,
+        initial_site_inds=(SQUARE_MESH_CENTER_VERTEX,),
         longitudinal_velocity=LONGITUDINAL_VELOCITY,
         transversal_velocity=TRANSVERSAL_VELOCITY,
         solver_tolerance=1e-6,
@@ -96,6 +98,21 @@ def forward_map(
 
 
 @pytest.fixture(scope="session")
+def two_site_forward_map(
+    square_mesh: pv.UnstructuredGrid,
+    eikonal_settings: EikonalSolverSettings,
+    parametrization: FiberParametrization,
+) -> EikonalParameterToSolutionMap:
+    return EikonalParameterToSolutionMap(
+        square_mesh,
+        build_flat_basis_vectors(square_mesh.n_cells),
+        replace(eikonal_settings, initial_site_inds=TWO_SITES),
+        LinearInterpolationStrategy(),
+        parametrization,
+    )
+
+
+@pytest.fixture(scope="session")
 def posterior_settings(
     square_mesh: pv.UnstructuredGrid,
     eikonal_settings: EikonalSolverSettings,
@@ -117,7 +134,10 @@ def posterior_settings(
         prior_parameters=PriorParameters(kappa=1.0, tau=1.0, seed=0),
         eikonal_settings=eikonal_settings,
         likelihood_settings=LikelihoodSettings(
-            observed_vertex_indices=observed, data_vector=data + 0.01 * noise, noise_variance=1e-2
+            observed_site_indices=np.zeros_like(observed),
+            observed_vertex_indices=observed,
+            data_vector=data + 0.01 * noise,
+            noise_variance=1e-2,
         ),
     )
 

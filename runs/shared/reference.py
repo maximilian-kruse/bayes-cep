@@ -6,7 +6,7 @@ value a run uses unless stated otherwise, read this module and nothing else.
 
 The data locations (meshes, basis vectors, the directory of the preprocessed data, the initial
 state of a chain) are arguments, set by the study module or script that builds a config. The values
-are those of the reference patient: the calibrated prior (kappa 0.15, tau 5), 1000 observations with
+are those of the reference patient: the calibrated prior (kappa 0.15, tau 4), 1000 observations with
 noise variance 1e-2 and a pacing site that is a vertex of the fine mesh, mapped to the coarse one.
 The fiber is parametrized by the doubled-angle vector (`reference_parametrization`); the MAP
 runs start at a draw of the prior, since the direction of the vector is undefined at zero.
@@ -14,9 +14,9 @@ runs start at a draw of the prior, since the direction of the vector is undefine
 Functions:
     reference_prior_parameters: Parameters of the Bilaplacian SPDE prior.
     reference_parametrization: The doubled-angle vector with its prior mean and smoothing lengths.
-    find_initial_site_on_coarse_mesh: The pacing site on the coarse mesh, from the fine mesh.
+    find_initial_sites_on_coarse_mesh: The pacing sites on the coarse mesh, from the fine mesh.
     reference_eikonal_settings: Eikonal forward-solver settings of the reference patient.
-    reference_optimizer_strategy: Cameron-Martin L-BFGS with the loose reference tolerance.
+    reference_optimizer_strategy: Cameron-Martin L-BFGS stopping on a loss plateau.
     reference_laplace_eigenproblem_settings: Eigensolver and rank of the Laplace approximation.
     reference_inference_problem: The posterior of the preprocessed data.
     reference_moment_fit_config: The moment fit run of the prior parameters.
@@ -74,9 +74,10 @@ NUM_OBSERVATIONS = 1000
 NOISE_VARIANCE = 1e-2
 OBSERVATION_SEED = 0
 
-# Eikonal forward model of the patient mesh: the pacing site is this vertex of the fine mesh (that
-# of patient 1, the only patient the inference runs use so far)
-EIKONAL_INITIAL_SITE_INDEX_ON_FINE_MESH = 37126
+# Eikonal forward model of the patient mesh: the pacing sites are these vertices of the fine mesh
+# (those of patient 1, the only patient the inference runs use so far): Bachmann's bundle, the
+# coronary sinus and the low septum. A run uses the first `num_sites` of them.
+EIKONAL_INITIAL_SITE_INDICES_ON_FINE_MESH = (37126, 10896, 20774)
 # The fine meshes are in micrometers and the coarse meshes in millimeters (the downsampling
 # rescales them), so a position of the fine mesh is multiplied by this to be one of the coarse mesh
 FINE_TO_COARSE_MESH_DIMENSION_SCALING_FACTOR = 1e-3
@@ -95,11 +96,13 @@ MOMENT_FIT_SEED = 0
 # The constant prior mean is chosen among this many equispaced angles over one period.
 PRIOR_MEAN_NUM_CANDIDATES = 25
 
-# MAP optimizer (L-BFGS in the Cameron-Martin geometry). The gradient norm is the Cameron-Martin
-# norm of the gradient representer. The single-precision adjoint has an error in this norm of a few
-# units, so the tolerance has to be above it; 100 is the value of the notebooks.
+# MAP optimizer (L-BFGS in the Cameron-Martin geometry). A run is converged when the loss, the
+# negative log posterior, decreases by less than the tolerance over the window. There is no
+# gradient-norm tolerance: the gradient of the data term scales with the inverse noise variance, so
+# one absolute value does not serve both noise levels.
 MAP_MAX_NUM_ITERATIONS = 2000
-MAP_GRADIENT_NORM_TOLERANCE = 100.0
+MAP_LOSS_DECREASE_TOLERANCE = 0.5
+MAP_LOSS_DECREASE_WINDOW = 25
 MAP_MEMORY_SIZE = 10
 # Barzilai-Borwein seed scaling. `ls_bayesian`'s defaults (clamp `[1e-2, 1e2]`, fallback `1.0`)
 # assume a Hessian of order one in the Cameron-Martin metric, i.e. a prior-dominated problem. Here
@@ -169,47 +172,61 @@ def reference_parametrization() -> DoubledAngleVectorParametrization:
 
 def reference_prior_parameters() -> PriorParameters:
     """Parameters of the Bilaplacian SPDE prior."""
-    return PriorParameters(kappa=0.15, tau=5.0, seed=0)
+    return PriorParameters(kappa=0.15, tau=4.0, seed=0)
 
 
-def find_initial_site_on_coarse_mesh(fine_mesh_path: Path, coarse_mesh_path: Path) -> int:
-    """The vertex of the coarse mesh closest to the pacing site, a vertex of the fine mesh.
+def find_initial_sites_on_coarse_mesh(
+    fine_mesh_path: Path, coarse_mesh_path: Path, num_sites: int
+) -> tuple[int, ...]:
+    """The vertices of the coarse mesh closest to the pacing sites, vertices of the fine mesh.
 
-    The fine mesh is in micrometers and the coarse mesh in millimeters: the position of the site is
+    The fine mesh is in micrometers and the coarse mesh in millimeters: the position of a site is
     scaled by `FINE_TO_COARSE_MESH_DIMENSION_SCALING_FACTOR` before the search.
 
     Args:
-        fine_mesh_path (Path): Fine mesh (`.vtu`), on which the pacing site is the vertex
-            `EIKONAL_INITIAL_SITE_INDEX_ON_FINE_MESH`.
+        fine_mesh_path (Path): Fine mesh (`.vtu`), on which the pacing sites are the vertices
+            `EIKONAL_INITIAL_SITE_INDICES_ON_FINE_MESH`.
         coarse_mesh_path (Path): Coarse mesh (`.vtu`) of the inference.
+        num_sites (int): How many of the sites to use, taken from the front.
 
     Returns:
-        int: Vertex index of the coarse mesh.
+        tuple[int, ...]: Vertex indices of the coarse mesh.
+
+    Raises:
+        ValueError: If there are fewer reference sites than `num_sites`, or `num_sites` < 1.
     """
+    if not 1 <= num_sites <= len(EIKONAL_INITIAL_SITE_INDICES_ON_FINE_MESH):
+        raise ValueError(
+            f"The number of sites must be between 1 and "
+            f"{len(EIKONAL_INITIAL_SITE_INDICES_ON_FINE_MESH)}, got {num_sites}."
+        )
     fine_mesh = pv.read(PROJECT.resolve_path(fine_mesh_path))
     coarse_mesh = pv.read(PROJECT.resolve_path(coarse_mesh_path))
-    site_position = (
-        fine_mesh.points[EIKONAL_INITIAL_SITE_INDEX_ON_FINE_MESH]
+    site_positions = (
+        fine_mesh.points[list(EIKONAL_INITIAL_SITE_INDICES_ON_FINE_MESH[:num_sites])]
         * FINE_TO_COARSE_MESH_DIMENSION_SCALING_FACTOR
     )
-    return int(cKDTree(coarse_mesh.points).query(site_position)[1])
+    return tuple(int(index) for index in cKDTree(coarse_mesh.points).query(site_positions)[1])
 
 
 def reference_eikonal_settings(
-    fine_mesh_path: Path, coarse_mesh_path: Path
+    fine_mesh_path: Path, coarse_mesh_path: Path, num_sites: int = 1
 ) -> EikonalSolverSettings:
     """Eikonal forward-solver settings of the reference patient on its coarse mesh.
 
     Args:
         fine_mesh_path (Path): Fine mesh (`.vtu`) that defines the pacing site.
-        coarse_mesh_path (Path): Coarse mesh (`.vtu`) of the inference; the pacing site is its
-            vertex closest to the one of the fine mesh.
+        coarse_mesh_path (Path): Coarse mesh (`.vtu`) of the inference; the pacing sites are its
+            vertices closest to those of the fine mesh.
+        num_sites (int, optional): Number of pacing sites. Defaults to `1`.
 
     Returns:
         EikonalSolverSettings: The reference settings.
     """
     return EikonalSolverSettings(
-        initial_site_ind=find_initial_site_on_coarse_mesh(fine_mesh_path, coarse_mesh_path),
+        initial_site_inds=find_initial_sites_on_coarse_mesh(
+            fine_mesh_path, coarse_mesh_path, num_sites
+        ),
         longitudinal_velocity=0.6,
         transversal_velocity=0.4,
         solver_tolerance=1e-6,
@@ -222,12 +239,14 @@ def reference_eikonal_settings(
 
 
 def reference_optimizer_strategy() -> CMLBFGSStrategy:
-    """Cameron-Martin L-BFGS with the loose reference gradient-norm tolerance."""
+    """Cameron-Martin L-BFGS stopping on the reference loss plateau."""
     return CMLBFGSStrategy(
         lbfgs_settings=CMLBFGSSettings(
             memory_size=MAP_MEMORY_SIZE,
             maximum_num_iterations=MAP_MAX_NUM_ITERATIONS,
-            gradient_norm_tolerance=MAP_GRADIENT_NORM_TOLERANCE,
+            gradient_norm_tolerance=None,
+            loss_decrease_tolerance=MAP_LOSS_DECREASE_TOLERANCE,
+            loss_decrease_window=MAP_LOSS_DECREASE_WINDOW,
         ),
         line_search_settings=ArmijoBacktrackingLineSearchSettings(),
         cautious_update_settings=CautiousUpdateSettings(),
@@ -247,7 +266,11 @@ def reference_laplace_eigenproblem_settings() -> LaplaceEigenproblemSettings:
 
 
 def reference_inference_problem(
-    mesh_path: Path, fine_mesh_path: Path, basis_vectors_path: Path, data_dir: Path
+    mesh_path: Path,
+    fine_mesh_path: Path,
+    basis_vectors_path: Path,
+    data_dir: Path,
+    num_sites: int = 1,
 ) -> InferenceProblemConfig:
     """The posterior of the preprocessed data.
 
@@ -260,6 +283,7 @@ def reference_inference_problem(
         data_dir (Path): Directory with the data and the ground truth (the files of
             `PreprocessedData`, e.g. the `results` directory of a preprocessing run); there is
             deliberately no default.
+        num_sites (int, optional): Number of pacing sites. Defaults to `1`.
 
     Returns:
         InferenceProblemConfig: The reference problem for the given data.
@@ -269,7 +293,7 @@ def reference_inference_problem(
         basis_vectors_path=basis_vectors_path,
         data_dir=data_dir,
         prior=reference_prior_parameters(),
-        eikonal=reference_eikonal_settings(fine_mesh_path, mesh_path),
+        eikonal=reference_eikonal_settings(fine_mesh_path, mesh_path, num_sites),
         interpolation=NearestNeighborInterpolationStrategy(),
         parametrization=reference_parametrization(),
     )
@@ -309,7 +333,11 @@ def reference_moment_fit_config(mesh_path: Path, angle_field_path: Path) -> Mome
 
 
 def reference_prior_mean_config(
-    mesh_path: Path, fine_mesh_path: Path, basis_vectors_path: Path, ground_truth_path: Path
+    mesh_path: Path,
+    fine_mesh_path: Path,
+    basis_vectors_path: Path,
+    ground_truth_path: Path,
+    num_sites: int = 1,
 ) -> PriorMeanRunConfig:
     """The prior mean run: the constant that fits synthetic observations of a field best.
 
@@ -324,6 +352,7 @@ def reference_prior_mean_config(
             default.
         ground_truth_path (Path): Field [rad] per vertex (`.npy`) that the observations are made
             from; there is deliberately no default.
+        num_sites (int, optional): Number of pacing sites. Defaults to `1`.
 
     Returns:
         PriorMeanRunConfig: The reference configuration for the given files.
@@ -337,7 +366,7 @@ def reference_prior_mean_config(
             noise_variance=NOISE_VARIANCE,
             seed=OBSERVATION_SEED,
         ),
-        eikonal=reference_eikonal_settings(fine_mesh_path, mesh_path),
+        eikonal=reference_eikonal_settings(fine_mesh_path, mesh_path, num_sites),
         interpolation=NearestNeighborInterpolationStrategy(),
         num_candidates=PRIOR_MEAN_NUM_CANDIDATES,
     )
@@ -349,6 +378,7 @@ def reference_preprocessing_config(
     basis_vectors_path: Path,
     ground_truth_path: Path,
     prior_mean_path: Path | None,
+    num_sites: int = 1,
 ) -> PreprocessingRunConfig:
     """The preprocessing run: synthetic observations of a ground truth.
 
@@ -363,6 +393,7 @@ def reference_preprocessing_config(
         prior_mean_path (Path | None): Prior mean [rad] per vertex (`.npy`), e.g. the result of
             a prior mean run, or `None` for zero; there is deliberately no
             default.
+        num_sites (int, optional): Number of pacing sites. Defaults to `1`.
 
     Returns:
         PreprocessingRunConfig: The reference configuration for the given files.
@@ -377,7 +408,7 @@ def reference_preprocessing_config(
             noise_variance=NOISE_VARIANCE,
             seed=OBSERVATION_SEED,
         ),
-        eikonal=reference_eikonal_settings(fine_mesh_path, mesh_path),
+        eikonal=reference_eikonal_settings(fine_mesh_path, mesh_path, num_sites),
         interpolation=NearestNeighborInterpolationStrategy(),
     )
 

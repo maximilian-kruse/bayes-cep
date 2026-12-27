@@ -179,14 +179,21 @@ class PriorMeanRun(Run[PriorMeanRunConfig]):
             forward_map = EikonalParameterToSolutionMap(
                 mesh, basis_vectors, config.eikonal, config.interpolation, AngleParametrization()
             )
-            observed_vertex_indices, observed_activation_times = generate_synthetic_observations(
-                forward_map, ground_truth, config.observations
+            observed_site_indices, observed_vertex_indices, observed_activation_times = (
+                generate_synthetic_observations(
+                    forward_map,
+                    ground_truth,
+                    config.observations,
+                    len(config.eikonal.initial_site_inds),
+                )
             )
+        # Position of every observation in the stacked activation times of all sites
+        observed_positions = observed_site_indices * mesh.n_points + observed_vertex_indices
         logger.info(f"      observed {observed_vertex_indices.size} of {mesh.n_points} vertices")
 
         def compute_misfit(angle: float) -> float:
             times = forward_map.evaluate_forward(np.full(mesh.n_points, angle))
-            residual = times[observed_vertex_indices] - observed_activation_times
+            residual = times[observed_positions] - observed_activation_times
             return float(np.sum(residual**2))
 
         candidate_angles = np.linspace(-np.pi / 2, np.pi / 2, config.num_candidates, endpoint=False)

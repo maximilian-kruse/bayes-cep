@@ -38,12 +38,15 @@ its `results` directory:
 | --- | --- |
 | `ground_truth_angle_field.npy` | the ground truth angle per vertex [rad] |
 | `prior_mean_angle_field.npy` | the prior mean [rad] per vertex: zero, or a constant from a prior mean run; never derived from the ground truth |
+| `initial_site_vertex_indices.npy` | the vertices of the initial sites; the inference has to use the same |
+| `observed_site_indices.npy` | for every observation the position of its site in the list above |
 | `observed_vertex_indices.npy` | the observed vertices |
 | `observed_activation_times.npy` | the noisy activation times at those vertices |
 | `observation_noise_variance.npy` | the noise variance, which the likelihood of the inference reuses |
 
 The preprocessing run is the only place where data is generated: it solves the eikonal equation for
-the ground truth, draws the observed vertices and adds the noise
+the ground truth from every initial site, draws the observed vertices, distributes them over the
+sites and adds the noise
 ({mod}`bayes_cep.preprocessing.synthetic_observations`). The notebooks `data_preprocessing`,
 `uac_transfer` and `synthetic_ground_truth` produce the files above the runs.
 Each saves a record next to its files (`preprocessing_provenance.json`, `uac_provenance.json`,

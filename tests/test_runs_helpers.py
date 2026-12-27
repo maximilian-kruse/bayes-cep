@@ -1,9 +1,11 @@
-"""The helpers of the runs in `runs/`: the angle chain, the worst components, the violins.
+"""The helpers of the runs in `runs/`: the observations of a posterior, the angle chain, the worst
+components, the violins.
 
 They are pure functions on arrays and records, so they are tested on fabricated data; no run is
 executed.
 """
 
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -13,6 +15,7 @@ import zarr
 
 from bayes_cep.mesh.interpolation import NearestNeighborInterpolationStrategy
 from bayes_cep.mesh.topology import get_triangle_connectivity
+from bayes_cep.model.eikonal_map import EikonalSolverSettings
 from bayes_cep.model.parametrization import FiberParametrization, compute_simplex_fiber_angles
 from runs.run_types.mcmc import (
     ChainDiagnostics,
@@ -21,7 +24,9 @@ from runs.run_types.mcmc import (
     compute_standard_deviation_ratio,
     compute_worst_components,
 )
+from runs.shared.inference import _check_data_belongs_to_sites, _select_observations
 from runs.shared.posterior_summary import PosteriorSummary
+from runs.shared.preprocessed_data import PreprocessedData
 
 
 def test_the_angle_chain_holds_the_simplex_angles_of_every_sample_over_all_blocks(
@@ -106,3 +111,44 @@ def test_the_violins_of_the_effective_sample_size_and_the_error_are_written(
     McmcRun._plot_violins(summary, diagnostics, ground_truth, tmp_path / "violins.pdf")
 
     assert (tmp_path / "violins.pdf").stat().st_size > 0
+
+
+# ==================================================================================================
+def _data_of_two_sites() -> PreprocessedData:
+    return PreprocessedData(
+        ground_truth=np.zeros(5),
+        prior_mean=np.zeros(5),
+        initial_site_vertex_indices=np.array([4, 0]),
+        observed_site_indices=np.array([1, 0, 1]),
+        observed_vertex_indices=np.array([1, 2, 3]),
+        observed_activation_times=np.array([10.0, 20.0, 30.0]),
+        noise_variance=0.25,
+    )
+
+
+def test_a_fold_selects_site_vertex_and_time_of_its_observations_together() -> None:
+    data = _data_of_two_sites()
+
+    sites, vertices, times = _select_observations(data, np.array([2, 0]))
+
+    np.testing.assert_array_equal(sites, [1, 1])
+    np.testing.assert_array_equal(vertices, [3, 1])
+    np.testing.assert_array_equal(times, [30.0, 10.0])
+    np.testing.assert_array_equal(_select_observations(data, None)[0], data.observed_site_indices)
+    with pytest.raises(ValueError, match="observation positions"):
+        _select_observations(data, np.array([3]))
+
+
+@pytest.mark.parametrize("sites", [(4,), (0, 4), (4, 0, 1)])
+def test_the_inference_must_use_the_sites_of_the_data_in_their_order(
+    eikonal_settings: EikonalSolverSettings, sites: tuple[int, ...]
+) -> None:
+    data = _data_of_two_sites()
+    _check_data_belongs_to_sites(
+        data, replace(eikonal_settings, initial_site_inds=(4, 0)), Path("data")
+    )
+
+    with pytest.raises(ValueError, match="initial sites"):
+        _check_data_belongs_to_sites(
+            data, replace(eikonal_settings, initial_site_inds=sites), Path("data")
+        )

@@ -150,7 +150,8 @@ class MapErrors(ArrayRecord):
             fiber angles on the simplices
             (`compute_simplex_fiber_angles`), shape
             `(num_simplices,)`.
-        activation_time_error (np.ndarray): Activation time of the estimate minus that of the
+        activation_time_error (np.ndarray): Per initial site and vertex, site by site: activation
+            time of the estimate minus that of the
             ground truth at every vertex, shape `(num_vertices,)`.
     """
 
@@ -502,7 +503,11 @@ class MapRun(Run[MapRunConfig]):
     ) -> dict[str, float]:
         """Save the residuals at the training and held-out observations and score the latter."""
         data = assembled.data
-        residuals = predicted[data.observed_vertex_indices] - data.observed_activation_times
+        # `predicted` stacks the activation times site by site
+        positions = (
+            data.observed_site_indices * data.ground_truth.shape[0] + data.observed_vertex_indices
+        )
+        residuals = predicted[positions] - data.observed_activation_times
         heldout_residuals = residuals[heldout_positions]
         training_residuals = residuals[training_positions]
         logger.info(f"      {describe_array('held-out residuals', heldout_residuals)}")

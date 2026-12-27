@@ -49,14 +49,18 @@ the samplers run in double. A finite-difference check of a gradient therefore ne
 the single-precision resolution (the tests use $10^{-2}$), and a cost or gradient is accurate only to
 about seven digits.
 
-## The pacing site
+## The pacing sites
 
-The pacing vertex is defined on the *fine* mesh (a physiological choice) and mapped to the nearest
-vertex of the *coarse* mesh the inference runs on
-(`runs.shared.reference.find_initial_site_on_coarse_mesh`). The fine meshes are in micrometers and
-the coarse meshes in millimeters, so the position of the site is scaled by $10^{-3}$ before the
+The pacing vertices are defined on the *fine* mesh (a physiological choice) and mapped to the
+nearest vertices of the *coarse* mesh the inference runs on
+(`runs.shared.reference.find_initial_sites_on_coarse_mesh`). There are three reference sites
+(Bachmann's bundle, coronary sinus, low septum); a run uses the first `num_sites` of them, one by
+default. The fine meshes are in micrometers and
+the coarse meshes in millimeters, so the position of a site is scaled by $10^{-3}$ before the
 search. The preprocessing run and the inference
-runs must use the same site, which the shared reference settings guarantee.
+runs must use the same sites: the preprocessed data records them, and building the posterior fails
+if they differ. A study that sweeps the data over different sites has to sweep
+`problem.eikonal.initial_site_inds` with it.
 
 ## Noise
 

@@ -88,6 +88,8 @@ class PreprocessingRun(Run[PreprocessingRunConfig]):
         {
             "ground_truth": "Ground-truth fiber angle [rad] per vertex (a copy of the input).",
             "prior_mean": "Prior mean [rad] per vertex, from the prior mean strategy.",
+            "initial_site_vertex_indices": "Vertices of the initial sites.",
+            "observed_site_indices": "Position of the site of every observation.",
             "observed_vertex_indices": "Indices of the observed vertices.",
             "observed_activation_times": "Noisy synthetic activation times at those vertices.",
             "noise_variance": "Variance of the observation noise (scalar).",
@@ -135,11 +137,15 @@ class PreprocessingRun(Run[PreprocessingRunConfig]):
             forward_map = EikonalParameterToSolutionMap(
                 mesh, basis_vectors, config.eikonal, config.interpolation, AngleParametrization()
             )
-            observed_vertex_indices, observed_activation_times = generate_synthetic_observations(
-                forward_map, ground_truth, config.observations
+            num_sites = len(config.eikonal.initial_site_inds)
+            observed_site_indices, observed_vertex_indices, observed_activation_times = (
+                generate_synthetic_observations(
+                    forward_map, ground_truth, config.observations, num_sites
+                )
             )
         logger.info(
-            f"      observed {observed_vertex_indices.shape[0]} of {mesh.n_points} vertices"
+            f"      observed {observed_vertex_indices.shape[0]} of {mesh.n_points} vertices, "
+            f"{np.bincount(observed_site_indices, minlength=num_sites).tolist()} per site"
         )
 
         if config.prior_mean_path is None:
@@ -157,6 +163,8 @@ class PreprocessingRun(Run[PreprocessingRunConfig]):
         PreprocessedData(
             ground_truth=ground_truth,
             prior_mean=prior_mean,
+            initial_site_vertex_indices=np.array(config.eikonal.initial_site_inds),
+            observed_site_indices=observed_site_indices,
             observed_vertex_indices=observed_vertex_indices,
             observed_activation_times=observed_activation_times,
             noise_variance=config.observations.noise_variance,

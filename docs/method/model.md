@@ -14,12 +14,16 @@ nearest-neighbor strategy).
 From the fiber the conductivity of each triangle follows
 ({py:obj}`FiberTensor <bayes_cep.model.fiber_tensor.FiberTensor>`): conduction is fast along the fiber
 (velocity $v_\parallel$) and slow across it ($v_\perp$). The arrival (activation) time $t = F(m)$ is the
-solution of the anisotropic eikonal equation with this field, started at one pacing vertex. It is
+solution of the anisotropic eikonal equation with this field, started at a pacing vertex. It is
 computed by eikonax with a soft minimum/maximum, so that $F$ is differentiable; the gradient of a
 loss uses the discrete adjoint of the solver and Jacobian-vector products use the matching forward
 solve ({py:obj}`EikonalParameterToSolutionMap <bayes_cep.model.eikonal_map.EikonalParameterToSolutionMap>`).
 Hessian-vector products of $F$ are not implemented, because neither the MAP estimate nor the
 Gauss-Newton Hessian needs them.
+
+With several pacing sites, the same fiber field is activated once from each, independently: one
+eikonal solve per site, the activation-time fields stacked site by site. Every observation is a pair
+of site and vertex, and the gradient is the sum of the adjoint gradients of the sites.
 
 ## The parametrization of the fiber field
 
@@ -96,7 +100,9 @@ ls-bayesian `LogPosterior`.
 line search and the cautious-update test are all evaluated in it;
 {mod}`bayes_cep.optimization.strategies`). The line search is Armijo backtracking or
 strong Wolfe, and the update is cautious. The initial guess is the prior mean, a scaled prior
-draw or a stored field.
+draw or a stored field. The reference settings
+stop on a loss plateau (the loss decreases by less than 0.5 over 25 iterations) or at the iteration
+cap, without a tolerance on the gradient norm.
 
 **Laplace approximation.** At the MAP estimate the posterior is approximated by a Gaussian
 $\mathcal{N}(m_{\text{MAP}}, \Gamma)$ with $\Gamma^{-1} = \Gamma_0^{-1} + H$, with $H$ the

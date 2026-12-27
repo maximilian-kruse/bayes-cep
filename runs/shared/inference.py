@@ -158,8 +158,9 @@ def assemble_posterior(
     with steps.step(f"Loading the preprocessed data from {data_dir}"):
         data = PreprocessedData.load(data_dir)
     _check_data_belongs_to_mesh(data, mesh, data_dir, mesh_path)
-    observed_vertex_indices, observed_activation_times = _select_observations(
-        data, observation_positions
+    _check_data_belongs_to_sites(data, problem.eikonal, data_dir)
+    observed_site_indices, observed_vertex_indices, observed_activation_times = (
+        _select_observations(data, observation_positions)
     )
 
     parametrization = problem.parametrization
@@ -171,6 +172,7 @@ def assemble_posterior(
         prior_parameters=problem.prior,
         eikonal_settings=problem.eikonal,
         likelihood_settings=LikelihoodSettings(
+            observed_site_indices=observed_site_indices,
             observed_vertex_indices=observed_vertex_indices,
             data_vector=observed_activation_times,
             noise_variance=data.noise_variance,
@@ -244,16 +246,32 @@ def _check_data_belongs_to_mesh(
         )
 
 
+def _check_data_belongs_to_sites(
+    data: PreprocessedData, eikonal: EikonalSolverSettings, data_dir: Path
+) -> None:
+    """Require the initial sites of the inference to be those the data was generated from."""
+    data_sites = tuple(int(site) for site in data.initial_site_vertex_indices)
+    if data_sites != tuple(eikonal.initial_site_inds):
+        raise ValueError(
+            f"The data in {data_dir} was generated from the initial sites {data_sites}, but the "
+            f"inference uses {tuple(eikonal.initial_site_inds)}."
+        )
+
+
 def _select_observations(
     data: PreprocessedData,
     observation_positions: NDArray[np.integer] | None,
-) -> tuple[np.ndarray, np.ndarray]:
-    """The observed vertices and activation times at `observation_positions` (all if `None`)."""
-    observed_vertex_indices = data.observed_vertex_indices
-    observed_activation_times = data.observed_activation_times
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The sites, vertices and activation times of the observations at `observation_positions`
+    (all if `None`)."""
+    observations = (
+        data.observed_site_indices,
+        data.observed_vertex_indices,
+        data.observed_activation_times,
+    )
     if observation_positions is None:
-        return observed_vertex_indices, observed_activation_times
-    num_observations = observed_vertex_indices.shape[0]
+        return observations
+    num_observations = data.observed_vertex_indices.shape[0]
     if observation_positions.size and not (
         observation_positions.min() >= 0 and observation_positions.max() < num_observations
     ):
@@ -261,9 +279,7 @@ def _select_observations(
             f"The observation positions range over [{observation_positions.min()}, "
             f"{observation_positions.max()}], but the data has {num_observations} observations."
         )
-    return observed_vertex_indices[observation_positions], observed_activation_times[
-        observation_positions
-    ]
+    return tuple(values[observation_positions] for values in observations)
 
 
 @contextmanager

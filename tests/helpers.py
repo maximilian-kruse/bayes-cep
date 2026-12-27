@@ -27,6 +27,7 @@ from bayes_cep.model.parametrization import AngleParametrization, FiberParametri
 
 SQUARE_MESH_SIDE = 5  # vertices per side of the mesh of the `square_mesh` fixture
 SQUARE_MESH_CENTER_VERTEX = SQUARE_MESH_SIDE**2 // 2
+TWO_SITES = (SQUARE_MESH_CENTER_VERTEX, 0)  # the center and a corner
 LONGITUDINAL_VELOCITY = 1.5
 TRANSVERSAL_VELOCITY = 1.0
 LAPLACE_NUM_EIGENVALUES = 6

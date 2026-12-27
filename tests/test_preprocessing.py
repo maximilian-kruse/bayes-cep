@@ -27,12 +27,27 @@ class _ForwardMapOfTheVertexIndex:
         return np.arange(parameter_vector.size, dtype=np.float64)
 
 
-def _observe(num_observations: int, noise_variance: float, seed: int):
+class _ForwardMapOfTheStackedIndex:
+    """`num_sites` fields, activation time `k * V + i` at vertex `i` of site `k`."""
+
+    def __init__(self, num_sites: int) -> None:
+        self.num_sites = num_sites
+
+    def evaluate_forward(self, parameter_vector: np.ndarray) -> np.ndarray:
+        return np.arange(self.num_sites * parameter_vector.size, dtype=np.float64)
+
+
+def _observe_sites(num_observations: int, noise_variance: float, seed: int, num_sites: int):
     return generate_synthetic_observations(
-        cast(ParameterToSolutionMap, _ForwardMapOfTheVertexIndex()),
+        cast(ParameterToSolutionMap, _ForwardMapOfTheStackedIndex(num_sites)),
         np.zeros(1000),
         ObservationSamplingSettings(num_observations, noise_variance, seed),
+        num_sites,
     )
+
+
+def _observe(num_observations: int, noise_variance: float, seed: int):
+    return _observe_sites(num_observations, noise_variance, seed, num_sites=1)[1:]
 
 
 def test_observations_are_sorted_distinct_vertices_with_noisy_times() -> None:
@@ -49,6 +64,16 @@ def test_observations_depend_on_the_seed_only() -> None:
     np.testing.assert_array_equal(first[0], again[0])
     np.testing.assert_array_equal(first[1], again[1])
     assert not np.array_equal(first[0], other[0])
+
+
+def test_more_sites_keep_the_vertices_and_noise_and_split_the_observations() -> None:
+    _, one_vertices, one_data = _observe_sites(100, 1e-2, 0, num_sites=1)
+    sites, vertices, data = _observe_sites(100, 1e-2, 0, num_sites=3)
+
+    np.testing.assert_array_equal(vertices, one_vertices)
+    assert sorted(np.bincount(sites)) == [33, 33, 34]
+    # The data of site k is read in its block, with the noise value of the one-site data
+    np.testing.assert_allclose(data - (sites * 1000 + vertices), one_data - one_vertices)
 
 
 def test_noise_has_the_requested_variance() -> None:

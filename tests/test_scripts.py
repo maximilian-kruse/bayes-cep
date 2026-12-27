@@ -193,7 +193,13 @@ def test_the_seed_spread_of_the_selected_priors_is_one_figure_per_metric(
     script = map_study_script
     runs = _runs_of_two_priors_and_seeds(rng).assign(**{DATA_DIR_COLUMN: "d"})
     data = PreprocessedData(
-        np.zeros(2), np.zeros(2), np.array([0]), np.array([0.0]), noise_variance=1e-3
+        np.zeros(2),
+        np.zeros(2),
+        np.array([0]),
+        np.array([0]),
+        np.array([0]),
+        np.array([0.0]),
+        noise_variance=1e-3,
     )
     data_sets = [script.DataSet(label, "d", data, runs) for label in ("first", "second")]
     selected = [{(0.1, 1.0): "best: 0.1, 1", (0.2, 2.0): "worst: 0.2, 2"}] * 2
@@ -273,7 +279,13 @@ def test_the_best_prior_by_the_held_out_score_is_chosen_among_the_priors_of_the_
     script = map_study_script
     runs = _runs_of_two_priors_and_seeds(rng).assign(**{DATA_DIR_COLUMN: "d"})
     data = PreprocessedData(
-        np.zeros(2), np.zeros(2), np.array([0]), np.array([0.0]), noise_variance=1e-3
+        np.zeros(2),
+        np.zeros(2),
+        np.array([0]),
+        np.array([0]),
+        np.array([0]),
+        np.array([0.0]),
+        noise_variance=1e-3,
     )
     data_set = script.DataSet("data", "d", data, runs)
     scores = pd.DataFrame(
@@ -300,6 +312,8 @@ def test_the_violins_of_the_best_priors_are_written(
     data = PreprocessedData(
         np.zeros(num_vertices),
         np.zeros(num_vertices),
+        np.array([0]),
+        np.zeros(10, dtype=int),
         np.arange(0, num_vertices, 4),
         np.zeros(10),
         noise_variance=1e-3,

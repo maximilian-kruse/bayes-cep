@@ -6,7 +6,7 @@ value a run uses unless stated otherwise, read this module and nothing else.
 
 The data locations (meshes, basis vectors, the directory of the preprocessed data, the initial
 state of a chain) are arguments, set by the study module or script that builds a config. The values
-are those of the reference patient: the calibrated prior (kappa 0.15, tau 4), 1000 observations with
+are those of the reference patient: the calibrated prior (kappa 0.1, tau 7), 1000 observations with
 noise variance 1e-2 and a pacing site that is a vertex of the fine mesh, mapped to the coarse one.
 The fiber is parametrized by the doubled-angle vector (`reference_parametrization`); the MAP
 runs start at a draw of the prior, since the direction of the vector is undefined at zero.
@@ -100,7 +100,7 @@ PRIOR_MEAN_NUM_CANDIDATES = 25
 # negative log posterior, decreases by less than the tolerance over the window. There is no
 # gradient-norm tolerance: the gradient of the data term scales with the inverse noise variance, so
 # one absolute value does not serve both noise levels.
-MAP_MAX_NUM_ITERATIONS = 2000
+MAP_MAX_NUM_ITERATIONS = 1000
 MAP_LOSS_DECREASE_TOLERANCE = 0.5
 MAP_LOSS_DECREASE_WINDOW = 25
 MAP_MEMORY_SIZE = 10
@@ -145,19 +145,17 @@ LAPLACE_NUM_SAMPLES = 1000
 # Doubled-angle vector parametrization. The prior mean of a mean fiber angle $\bar\alpha$ is
 # `PRIOR_MEAN_LENGTH` $(\cos 2\bar\alpha, \sin 2\bar\alpha)$. The length, kappa and tau are those
 # that `notebooks/prior_calibration.ipynb` finds for the synthetic ground truth; the standard
-# deviation of the fluctuations is then about 0.41 per component on the coarse mesh of patient 1, so
+# deviation of the fluctuations is then about 0.46 per component on the coarse mesh of patient 1, so
 # the length sets a moderate preference for the mean orientation. The data only bound the length
 # from below (the misfit is flat once the contrast has saturated), and tau is fitted relative to it:
 # change both together. The orientation is not set here: it is a file (`prior_mean_path`), zero
 # without one (the calibration finds -10 degrees for the synthetic ground truth).
 # The forward model maps the vector $u$ to $u / \sqrt{|u|^2 + \varepsilon^2}$ with
 # `SMOOTHING_LENGTH` $\varepsilon$. Only its ratio to the standard deviation of the prior matters,
-# and it sets how wide the posterior of the angle is. The value is a preliminary choice between 0.1
-# (too wide) and 0.3 (slightly too narrow) on one synthetic ground truth; it is still to be
-# calibrated. The mean length was chosen with $\varepsilon = 0.1$ and stays fixed when $\varepsilon$
-# is varied.
+# and it sets how wide the posterior of the angle is. The mean length was chosen with this
+# $\varepsilon$.
 PRIOR_MEAN_LENGTH = 0.4
-SMOOTHING_LENGTH = 0.25
+SMOOTHING_LENGTH = 0.1
 # Seed of the draw from the prior that a MAP run starts at (it differs from the seed of the prior,
 # and of a synthetic ground truth drawn from it)
 INITIAL_GUESS_SEED = 1
@@ -172,7 +170,7 @@ def reference_parametrization() -> DoubledAngleVectorParametrization:
 
 def reference_prior_parameters() -> PriorParameters:
     """Parameters of the Bilaplacian SPDE prior."""
-    return PriorParameters(kappa=0.15, tau=4.0, seed=0)
+    return PriorParameters(kappa=0.1, tau=7.0, seed=0)
 
 
 def find_initial_sites_on_coarse_mesh(
